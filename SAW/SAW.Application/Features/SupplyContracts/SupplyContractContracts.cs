@@ -98,7 +98,12 @@ public sealed record SupplyContractBatchOption(
     DateOnly StartDate,
     DateOnly EndDate,
     DateOnly QuotaPeriodStartDate,
-    DateOnly QuotaPeriodEndDate);
+    DateOnly QuotaPeriodEndDate)
+{
+    public decimal DeliveredQuantityKg { get; init; }
+    public decimal PendingQuantityKg { get; init; }
+    public decimal OutstandingQuantityKg { get; init; }
+}
 
 public sealed record CreateSupplyContractRequest(
     int SupplierId,

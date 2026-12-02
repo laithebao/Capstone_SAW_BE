@@ -51,7 +51,7 @@ public sealed class SupplyContractDeliveryReminderWorker(
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var contracts = await db.SupplyContracts.AsNoTracking()
-            .Where(contract => contract.ContractStatus == "APPROVED"
+            .Where(contract => (contract.ContractStatus == "APPROVED" || contract.ContractStatus == "CANCELLATION_REJECTED")
                 && contract.StartDate <= today
                 && contract.EndDate >= today)
             .Select(contract => new
