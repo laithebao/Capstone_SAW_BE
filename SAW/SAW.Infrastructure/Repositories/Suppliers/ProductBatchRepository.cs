@@ -6,6 +6,7 @@ using SAW.Application.Features.Suppliers.Commands;
 using SAW.Application.Features.Suppliers.DTOs;
 using SAW.Application.Repositories.Suppliers;
 using SAW.Domain.Entities;
+using SAW.Infrastructure.Contracts;
 using SAW.Infrastructure.Persistence;
 
 namespace SAW.Infrastructure.Repositories.Suppliers;
@@ -93,7 +94,7 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
             contract.SupplyContractId == supplyContractId
             && contract.SupplierId == supplierId
             && contract.CropTypeId == cropTypeId
-            && contract.ContractStatus == "APPROVED"
+            && (contract.ContractStatus == "APPROVED" || contract.ContractStatus == "CANCELLATION_REJECTED")
             && contract.StartDate <= today
             && contract.EndDate >= today
             && contract.StartDate <= expectedDeliveryDate
@@ -101,7 +102,7 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
             && !db.SupplyContracts.Any(newer =>
                 newer.SupplierId == contract.SupplierId
                 && newer.CropTypeId == contract.CropTypeId
-                && newer.ContractStatus == "APPROVED"
+                && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                 && newer.StartDate <= today
                 && newer.EndDate >= today
                 && (newer.CreatedAt > contract.CreatedAt
@@ -225,7 +226,7 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
         var deliveryDate = batch.ExpectedDeliveryDate.Value;
         if (contract.SupplierId != batch.SupplierId
             || contract.CropTypeId != batch.CropTypeId
-            || contract.ContractStatus != "APPROVED"
+            || (contract.ContractStatus != "APPROVED" && contract.ContractStatus != "CANCELLATION_REJECTED")
             || today < contract.StartDate
             || today > contract.EndDate
             || deliveryDate < contract.StartDate
@@ -236,7 +237,7 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
         if (!excludedBatchId.HasValue && await db.SupplyContracts.AnyAsync(newer =>
                 newer.SupplierId == contract.SupplierId
                 && newer.CropTypeId == contract.CropTypeId
-                && newer.ContractStatus == "APPROVED"
+                && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                 && newer.StartDate <= today
                 && newer.EndDate >= today
                 && (newer.CreatedAt > contract.CreatedAt
@@ -246,14 +247,13 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
 
         var (periodStart, periodEnd) = SupplyContractQuotaPeriod.GetBounds(
             contract.StartDate, contract.EndDate, contract.DeliveryPeriod, deliveryDate);
-        var used = await db.ProductBatches
+        var allocations = await db.ProductBatches.AsNoTracking()
             .Where(x => x.SupplyContractId == contract.SupplyContractId
                 && (!excludedBatchId.HasValue || x.ProductBatchId != excludedBatchId.Value)
                 && x.ExpectedDeliveryDate >= periodStart
-                && x.ExpectedDeliveryDate <= periodEnd
-                && x.BatchStatus != "CANCELLED"
-                && x.BatchStatus != "REJECTED")
-            .SumAsync(x => (decimal?)x.WeightInKg, ct) ?? 0m;
+                && x.ExpectedDeliveryDate <= periodEnd)
+            .ForContractQuota().ToListAsync(ct);
+        var used = allocations.Sum(x => x.UsedQuantityKg);
         var remaining = Math.Max(0m, contract.DeliveryQuantityKg - used);
         if (batch.WeightInKg > remaining)
             throw new ConflictException(
