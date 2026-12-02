@@ -36,6 +36,7 @@ public sealed class WarehouseLocationsController(DbContextOptions<AppDbContext> 
         {
             if (await db.WarehouseLocations.AnyAsync(l => l.LocationCode == code, ct))
                 throw new ConflictException("Mã kho đã tồn tại, kể cả kho đã ngừng sử dụng.");
+            await WarehouseCapacityGuard.EnsureLocationAsync(db, null, request.MaxWeightKg, ct);
             var location = new WarehouseLocation { LocationCode = code, ZoneName = name, MaxWeightKg = request.MaxWeightKg, LocationStatus = "ACTIVE", CreatedAt = DateTime.UtcNow };
             db.WarehouseLocations.Add(location);
             await db.SaveChangesAsync(ct);
@@ -58,6 +59,7 @@ public sealed class WarehouseLocationsController(DbContextOptions<AppDbContext> 
                 throw new ConflictException("Tồn kho có đơn vị không tương thích với kg.");
             var used = await db.Inventories.Where(i => i.WarehouseLocationId == id).SumAsync(i => (decimal?)i.QuantityOnHand, ct) ?? 0;
             if (request.MaxWeightKg < used) throw new ConflictException("Sức chứa không thể nhỏ hơn lượng hàng đang lưu trong kho.");
+            await WarehouseCapacityGuard.EnsureLocationAsync(db, id, request.MaxWeightKg, ct);
             location.LocationCode = code; location.ZoneName = name; location.MaxWeightKg = request.MaxWeightKg;
             await db.SaveChangesAsync(ct);
             return new WarehouseView(id, code, name, request.MaxWeightKg, used);

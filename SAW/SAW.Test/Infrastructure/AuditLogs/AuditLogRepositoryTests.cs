@@ -14,6 +14,28 @@ public sealed class AuditLogRepositoryTests
     private static AuditLog Log(long id, string action, DateTime time, string? old = null, string? updated = null) => new()
         { AuditLogId = id, ActionType = action, EntityName = "AUDIT_FIXTURE", CreatedAt = time, OldDataJson = old, NewDataJson = updated };
 
+    [Theory]
+    [InlineData("ACCOUNT", "ACCOUNTS")]
+    [InlineData("PRODUCT_BATCH", "PRODUCT_BATCHES")]
+    [InlineData("PURCHASE_ORDER", "PURCHASE_ORDERS")]
+    [InlineData("GOODS_RECEIPT", "GOODS_RECEIPTS")]
+    [InlineData("GOODS_ISSUE", "GOODS_ISSUES")]
+    [InlineData("INSPECTION_STANDARD_VERSION", "INSPECTION_STANDARD_VERSIONS")]
+    public async Task ModuleFiltersIncludeCanonicalAndLegacyNamesOnly(string canonical, string legacy)
+    {
+        await using var db = Database();
+        var current = Log(101, "UPDATE", DateTime.UtcNow); current.EntityName = canonical;
+        var old = Log(102, "UPDATE", DateTime.UtcNow); old.EntityName = legacy;
+        var other = Log(103, "UPDATE", DateTime.UtcNow); other.EntityName = canonical + "_OTHER";
+        db.AddRange(current, old, other); await db.SaveChangesAsync();
+        foreach (var filter in new[] { canonical, legacy })
+        {
+            var result = await new AuditLogRepository(db).SearchAsync(Query() with { EntityName = filter }, false, default);
+            Assert.Equal(2, result.TotalCount);
+            Assert.Equal(new[] { 101L, 102L }, result.Items.Select(x => x.AuditLogId).Order());
+        }
+    }
+
     [Fact]
     public async Task HistoryOrdersByTimeAndId_AndPaginationDoesNotChangeTotalOrExportScope()
     {

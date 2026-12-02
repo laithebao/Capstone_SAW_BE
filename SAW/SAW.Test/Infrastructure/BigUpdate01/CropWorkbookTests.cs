@@ -7,6 +7,15 @@ using SAW.Infrastructure.Inspection;
 
 namespace SAW.Test.Infrastructure.BigUpdate01;
 
+public sealed class UploadedCropWorkbookFactAttribute : FactAttribute
+{
+    public UploadedCropWorkbookFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SAW_TEST_CROP_WORKBOOK")))
+            Skip = "Set SAW_TEST_CROP_WORKBOOK to verify the supplied Excel workbook.";
+    }
+}
+
 public sealed class CropWorkbookTests
 {
     internal static Category[] Categories(int root = 1, int child = 2) => [
@@ -60,5 +69,39 @@ public sealed class CropWorkbookTests
         var many = Enumerable.Range(0, 201).Select(i => new[] { "LT", "NGO", "Ngô " + i, "CODE_" + i, "" }).ToArray();
         Assert.Contains(CropTypeWorkbook.Parse(Workbook(Categories(), many), Categories(), DateTime.UtcNow).Errors, x => x.Message.Contains("200"));
         Assert.NotEmpty(CropTypeWorkbook.Parse([1, 2, 3], Categories(), DateTime.UtcNow).Errors);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    public void ExcelBooleanCellsAreReadAsBooleanRatherThanText(string stored, bool expected)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Workbook(Categories(), ["LT", "NGO", "Ngô ngọt", "LT_NGO_NGOT", "TRUE"]));
+        stream.Position = 0;
+        using (var doc = SpreadsheetDocument.Open(stream, true))
+        {
+            var book = doc.WorkbookPart!;
+            var part = (WorksheetPart)book.GetPartById(book.Workbook!.Sheets!.Elements<Sheet>().Single(s => s.Name == CropTypeWorkbook.DataSheet).Id!.Value!);
+            var active = part.Worksheet!.Descendants<Cell>().Single(c => c.CellReference == "E2");
+            active.RemoveAllChildren(); active.DataType = CellValues.Boolean; active.CellValue = new CellValue(stored);
+            part.Worksheet.Save();
+        }
+        var result = CropTypeWorkbook.Parse(stream.ToArray(), Categories(), DateTime.UtcNow);
+        Assert.Empty(result.Errors);
+        Assert.Equal(expected, Assert.Single(result.Rows).Request.IsActive);
+    }
+
+    [UploadedCropWorkbookFact]
+    public void SuppliedExcelWorkbookPreservesItsTypedActiveFlag()
+    {
+        var categories = new Category[] {
+            new() { CategoryId = 1, Code = "NC", Name = "Ngũ cốc", IsActive = true },
+            new() { CategoryId = 2, ParentId = 1, Code = "GAO", Name = "Gạo", IsActive = true }
+        };
+        var result = CropTypeWorkbook.Parse(File.ReadAllBytes(Environment.GetEnvironmentVariable("SAW_TEST_CROP_WORKBOOK")!), categories, DateTime.UtcNow);
+        Assert.Empty(result.Errors);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal("Gạo thơm", row.Request.Name); Assert.True(row.Request.IsActive);
     }
 }

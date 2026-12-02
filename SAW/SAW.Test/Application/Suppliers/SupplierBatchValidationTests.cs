@@ -133,4 +133,27 @@ public class SupplierBatchValidationTests
         r.ExpectedDeliveryDate = null; r.HarvestDate = Today.AddDays(1);
         Assert.Throws<ArgumentException>(() => SupplierBatchValidation.ValidateAndCalculateWeight(r, Today));
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void NewDeliveryAndExpiryMustBeStrictlyAfterVietnamBusinessDate(int days)
+    {
+        var r = Valid(); r.ExpectedDeliveryDate = Today.AddDays(days);
+        Assert.Throws<ArgumentException>(() => SupplierBatchValidation.ValidateAndCalculateWeight(r, Today));
+        r.ExpectedDeliveryDate = Today.AddDays(1); r.ExpiryDate = Today.AddDays(days);
+        Assert.Throws<ArgumentException>(() => SupplierBatchValidation.ValidateAndCalculateWeight(r, Today));
+        r.ExpiryDate = Today.AddDays(2);
+        Assert.Equal(250m, SupplierBatchValidation.ValidateAndCalculateWeight(r, Today));
+    }
+
+    [Fact]
+    public void ExpiryCannotPrecedeDeliveryAndUnchangedLegacyDatesRemainEditable()
+    {
+        var r = Valid(); r.ExpectedDeliveryDate = Today.AddDays(3); r.ExpiryDate = Today.AddDays(2);
+        Assert.Throws<ArgumentException>(() => SupplierBatchValidation.ValidateAndCalculateWeight(r, Today));
+        r.ExpectedDeliveryDate = Today.AddDays(-2); r.ExpiryDate = Today.AddDays(-1);
+        Assert.Equal(250m, SupplierBatchValidation.ValidateAndCalculateWeight(r, Today, r.ExpectedDeliveryDate, r.ExpiryDate));
+        Assert.Throws<ArgumentException>(() => SupplierBatchValidation.ValidateAndCalculateWeight(r, Today, Today.AddDays(-3), r.ExpiryDate));
+    }
 }

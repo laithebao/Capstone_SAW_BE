@@ -160,9 +160,11 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
     {
         page = Math.Clamp(page, 1, 1000); pageSize = Math.Clamp(pageSize, 1, 100);
         var query = db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).AsQueryable();
-        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(o => o.OrderStatus == status.ToUpper());
+        var normalizedStatus = status?.Trim().ToUpperInvariant();
+        if (normalizedStatus == "HISTORY") query = query.Where(o => o.OrderStatus != "PENDING");
+        else if (!string.IsNullOrEmpty(normalizedStatus)) query = query.Where(o => o.OrderStatus == normalizedStatus);
         var total = await query.CountAsync(ct);
-        var rows = await query.OrderByDescending(o => o.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+        var rows = await query.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.PurchaseOrderId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var items = new List<WarehouseDistributorOrderSummary>(rows.Count);
         foreach (var order in rows)
         {
