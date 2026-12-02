@@ -64,10 +64,12 @@ public sealed class SupplyContractDeliveryReminderWorkerTests
         Assert.Empty(await db.Notifications.ToListAsync());
     }
 
-    [Fact]
-    public async Task CurrentPeriodCountsOnlyCommittedReceiptWeightForThatContractAndPeriod()
+    [Theory]
+    [InlineData("APPROVED")]
+    [InlineData("CANCELLATION_REJECTED")]
+    public async Task CurrentPeriodCountsOnlyCommittedReceiptWeightForThatContractAndPeriod(string status)
     {
-        await using var fixture = new Fixture(); await fixture.SeedAsync();
+        await using var fixture = new Fixture(); await fixture.SeedAsync(status);
         await fixture.ReceiptAsync(25); await fixture.ReceiptAsync(5);
         await fixture.ReceiptAsync(900, "DRAFT"); await fixture.ReceiptAsync(900, contractId: 99);
         await fixture.ReceiptAsync(900, expectedDays: 7);

@@ -90,13 +90,13 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 x.ContractStatus,
                 x.Revision,
                 x.CreatedAt,
-                x.ContractStatus == "APPROVED"
+                (x.ContractStatus == "APPROVED" || x.ContractStatus == "CANCELLATION_REJECTED")
                     && x.StartDate <= today
                     && x.EndDate >= today
                     && !db.SupplyContracts.Any(newer =>
                         newer.SupplierId == x.SupplierId
                         && newer.CropTypeId == x.CropTypeId
-                        && newer.ContractStatus == "APPROVED"
+                        && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                         && newer.StartDate <= today
                         && newer.EndDate >= today
                         && (newer.CreatedAt > x.CreatedAt
@@ -184,7 +184,7 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var contracts = await db.SupplyContracts.AsNoTracking()
             .Where(x => x.Supplier.AccountId == supplierAccountId
-                && x.ContractStatus == "APPROVED"
+                && (x.ContractStatus == "APPROVED" || x.ContractStatus == "CANCELLATION_REJECTED")
                 && x.StartDate <= today
                 && x.EndDate >= today
                 && db.SupplierCropTypes.Any(supplierCrop =>
@@ -225,13 +225,14 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
         {
             var (periodStart, periodEnd) = SupplyContractQuotaPeriod.GetBounds(
                 contract.StartDate, contract.EndDate, contract.DeliveryPeriod, expectedDeliveryDate);
-            var used = await db.ProductBatches.AsNoTracking()
+            var allocations = await db.ProductBatches.AsNoTracking()
                 .Where(x => x.SupplyContractId == contract.SupplyContractId
                     && x.ExpectedDeliveryDate >= periodStart
-                    && x.ExpectedDeliveryDate <= periodEnd
-                    && x.BatchStatus != "CANCELLED"
-                    && x.BatchStatus != "REJECTED")
-                .SumAsync(x => (decimal?)x.WeightInKg, ct) ?? 0m;
+                    && x.ExpectedDeliveryDate <= periodEnd)
+                .ForContractQuota().ToListAsync(ct);
+            var delivered = allocations.Sum(x => x.DeliveredQuantityKg);
+            var pending = allocations.Sum(x => x.PendingQuantityKg);
+            var used = delivered + pending;
             result.Add(new SupplyContractBatchOption(
                 contract.SupplyContractId,
                 contract.ContractCode,
@@ -246,7 +247,12 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 contract.StartDate,
                 contract.EndDate,
                 periodStart,
-                periodEnd));
+                periodEnd)
+            {
+                DeliveredQuantityKg = delivered,
+                PendingQuantityKg = pending,
+                OutstandingQuantityKg = Math.Max(0m, contract.DeliveryQuantityKg - delivered)
+            });
         }
         return result;
     }
@@ -302,15 +308,14 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 ?? throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền cập nhật hợp đồng này.");
             if (contract.WarehouseManagerAccountId != warehouseManagerAccountId)
                 throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền cập nhật hợp đồng này.");
-            if (contract.ContractStatus is "APPROVED" or "CANCELLATION_REQUESTED" or "CANCELLED")
+            if (contract.ContractStatus is "APPROVED" or "CANCELLATION_REJECTED" or "CANCELLATION_REQUESTED" or "PENDING_ADMIN_CANCELLATION" or "CANCELLED")
                 throw new ConflictException("Hợp đồng đã được Admin duyệt hoặc đang xử lý hủy nên không thể cập nhật.");
 
-            var batches = await db.ProductBatches.AsNoTracking()
-                .Where(x => x.SupplyContractId == id
-                    && x.BatchStatus != "CANCELLED"
-                    && x.BatchStatus != "REJECTED")
-                .Select(x => new { x.ExpectedDeliveryDate, x.WeightInKg })
+            var allocations = await db.ProductBatches.AsNoTracking()
+                .Where(x => x.SupplyContractId == id)
+                .ForContractQuota()
                 .ToListAsync(ct);
+            var batches = allocations.Where(x => x.UsedQuantityKg > 0m).ToList();
             if (batches.Count > 0)
             {
                 if (request.StartDate != contract.StartDate || request.DeliveryPeriod != contract.DeliveryPeriod)
@@ -328,12 +333,12 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                     {
                         group.Key.Start,
                         group.Key.End,
-                        UsedQuantityKg = group.Sum(x => x.WeightInKg)
+                        UsedQuantityKg = group.Sum(x => x.UsedQuantityKg)
                     })
                     .FirstOrDefault(x => x.UsedQuantityKg > request.DeliveryQuantityKg);
                 if (usedByPeriod is not null)
                     throw new ConflictException(
-                        $"Không thể giảm sản lượng xuống {request.DeliveryQuantityKg:N2} kg vì kỳ {usedByPeriod.Start:dd/MM/yyyy} - {usedByPeriod.End:dd/MM/yyyy} đã tạo {usedByPeriod.UsedQuantityKg:N2} kg.");
+                        $"Không thể giảm sản lượng xuống {request.DeliveryQuantityKg:N2} kg vì kỳ {usedByPeriod.Start:dd/MM/yyyy} - {usedByPeriod.End:dd/MM/yyyy} đã nhập kho hoặc đang chờ xử lý {usedByPeriod.UsedQuantityKg:N2} kg.");
             }
 
             contract.DeliveryQuantityKg = request.DeliveryQuantityKg;
