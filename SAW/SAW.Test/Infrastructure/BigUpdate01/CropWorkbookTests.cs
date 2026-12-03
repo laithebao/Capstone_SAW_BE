@@ -7,15 +7,6 @@ using SAW.Infrastructure.Inspection;
 
 namespace SAW.Test.Infrastructure.BigUpdate01;
 
-public sealed class UploadedCropWorkbookFactAttribute : FactAttribute
-{
-    public UploadedCropWorkbookFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SAW_TEST_CROP_WORKBOOK")))
-            Skip = "Set SAW_TEST_CROP_WORKBOOK to verify the supplied Excel workbook.";
-    }
-}
-
 public sealed class CropWorkbookTests
 {
     internal static Category[] Categories(int root = 1, int child = 2) => [
@@ -92,16 +83,31 @@ public sealed class CropWorkbookTests
         Assert.Equal(expected, Assert.Single(result.Rows).Request.IsActive);
     }
 
-    [UploadedCropWorkbookFact]
+    [Fact]
     public void SuppliedExcelWorkbookPreservesItsTypedActiveFlag()
     {
         var categories = new Category[] {
             new() { CategoryId = 1, Code = "NC", Name = "Ngũ cốc", IsActive = true },
             new() { CategoryId = 2, ParentId = 1, Code = "GAO", Name = "Gạo", IsActive = true }
         };
-        var result = CropTypeWorkbook.Parse(File.ReadAllBytes(Environment.GetEnvironmentVariable("SAW_TEST_CROP_WORKBOOK")!), categories, DateTime.UtcNow);
+        // Sanitized, fixed XLSX reproducing the supplied Excel file's shared strings
+        // and E2 Boolean value. Independent of Template(), local files and CI env vars.
+        using var fixture = typeof(CropWorkbookTests).Assembly.GetManifestResourceStream(
+            "SAW.Test.Infrastructure.BigUpdate01.Fixtures.CropTypes.Boolean.xlsx")!;
+        Assert.NotNull(fixture);
+        using var stream = new MemoryStream(); fixture.CopyTo(stream);
+        using (var doc = SpreadsheetDocument.Open(stream, false))
+        {
+            Assert.Empty(new OpenXmlValidator().Validate(doc));
+            var active = doc.WorkbookPart!.WorksheetParts.Single().Worksheet!.Descendants<Cell>()
+                .Single(c => c.CellReference == "E2");
+            Assert.Equal(CellValues.Boolean, active.DataType!.Value);
+            Assert.Equal("1", active.CellValue!.Text);
+        }
+        var result = CropTypeWorkbook.Parse(stream.ToArray(), categories, DateTime.UtcNow);
         Assert.Empty(result.Errors);
         var row = Assert.Single(result.Rows);
-        Assert.Equal("Gạo thơm", row.Request.Name); Assert.True(row.Request.IsActive);
+        Assert.Equal("Gạo thơm", row.Request.Name); Assert.Equal("NC_GAO_THOM", row.Request.Code);
+        Assert.Equal((uint)2, row.Row); Assert.True(row.Request.IsActive);
     }
 }
