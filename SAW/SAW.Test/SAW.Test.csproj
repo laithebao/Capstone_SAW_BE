@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Infrastructure\GoodsIssues\GoodsIssueSchema.sql" />
     <EmbeddedResource Include="Infrastructure\StockAdjustments\StockAdjustmentSchema.sql" />
     <EmbeddedResource Include="Infrastructure\GoodsReceipts\GoodsReceiptSchema.sql" />
+    <EmbeddedResource Include="Infrastructure\BigUpdate01\Fixtures\CropTypes.Boolean.xlsx" />
   </ItemGroup>
   <ItemGroup>
 		<PackageReference Include="coverlet.collector" Version="6.0.2" />
