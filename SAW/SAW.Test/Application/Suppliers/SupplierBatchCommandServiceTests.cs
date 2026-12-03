@@ -39,7 +39,7 @@ public class SupplierBatchCommandServiceTests
     {
         SupplyContractId = contractId, CropTypeId = 3, GrowingAreaId = 4,
         ProductName = "Cam", HarvestDate = new(2026, 1, 1), Unit = "Kg", DeclaredQuantity = 250,
-        ExpectedDeliveryDate = new(2026, 1, 8)
+        ExpectedDeliveryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1)
     };
 
     [Fact]

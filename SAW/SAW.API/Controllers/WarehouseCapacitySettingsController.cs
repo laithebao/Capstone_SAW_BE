@@ -13,7 +13,11 @@ namespace SAW.API.Controllers;
 [Authorize(Roles = "WAREHOUSE_MANAGER,ADMINISTRATOR")]
 public sealed class WarehouseCapacitySettingsController(DbContextOptions<AppDbContext> options, IHttpContextAccessor accessor) : ControllerBase
 {
-    public sealed record CapacityView(decimal? MaxCapacityKg, decimal CurrentStoredWeightKg);
+    public sealed record CapacityView(decimal? MaxCapacityKg, decimal CurrentStoredWeightKg)
+    {
+        public decimal AllocatedCapacityKg { get; init; }
+        public bool HasUnconfiguredLocations { get; init; }
+    }
     public sealed record UpdateCapacityRequest(decimal MaxCapacityKg);
 
     [HttpGet]
@@ -25,7 +29,9 @@ public sealed class WarehouseCapacitySettingsController(DbContextOptions<AppDbCo
         if (await db.Inventories.AnyAsync(i => i.Unit != "kg", ct))
             throw new ConflictException("Tồn kho có đơn vị không tương thích với kg. Vui lòng kiểm tra dữ liệu kho.");
         var used = await db.Inventories.SumAsync(i => (decimal?)i.QuantityOnHand, ct) ?? 0;
-        return Ok(ApiResponse<CapacityView>.Success(new(settings.SingleOrDefault()?.MaxCapacityKg, used)));
+        var allocation = await WarehouseCapacityGuard.AllocationAsync(db, null, ct);
+        return Ok(ApiResponse<CapacityView>.Success(new(settings.SingleOrDefault()?.MaxCapacityKg, used)
+        { AllocatedCapacityKg = allocation.Allocated, HasUnconfiguredLocations = allocation.HasUnconfigured }));
     }
 
     [HttpPut]
@@ -49,6 +55,7 @@ public sealed class WarehouseCapacitySettingsController(DbContextOptions<AppDbCo
             var used = await db.Inventories.SumAsync(i => (decimal?)i.QuantityOnHand, ct) ?? 0;
             if (request.MaxCapacityKg < used)
                 throw new ConflictException("Sức chứa mới không thể nhỏ hơn khối lượng tồn kho hiện tại.");
+            await WarehouseCapacityGuard.EnsureTotalAsync(db, request.MaxCapacityKg, ct);
             var settings = await db.WarehouseSettings.Take(2).ToListAsync(ct);
             if (settings.Count > 1) throw new ConflictException("Có nhiều cấu hình kho. Vui lòng kiểm tra dữ liệu trước khi chỉnh sức chứa.");
             var setting = settings.SingleOrDefault();
@@ -61,7 +68,9 @@ public sealed class WarehouseCapacitySettingsController(DbContextOptions<AppDbCo
             setting.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct); // AppDbContext records actor and change in audit log.
             await transaction.CommitAsync(ct);
-            return new CapacityView(setting.MaxCapacityKg, used);
+            var allocation = await WarehouseCapacityGuard.AllocationAsync(db, null, ct);
+            return new CapacityView(setting.MaxCapacityKg, used)
+            { AllocatedCapacityKg = allocation.Allocated, HasUnconfiguredLocations = allocation.HasUnconfigured };
         });
         return Ok(ApiResponse<CapacityView>.Success(result, "Đã cập nhật sức chứa kho."));
     }
