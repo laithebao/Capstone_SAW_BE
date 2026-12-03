@@ -5,7 +5,8 @@ namespace SAW.Application.Features.Suppliers.Commands;
 
 public static class SupplierBatchValidation
 {
-    public static decimal ValidateAndCalculateWeight(DeclareProductBatchRequest r, DateOnly today)
+    public static decimal ValidateAndCalculateWeight(DeclareProductBatchRequest r, DateOnly today,
+        DateOnly? previousDeliveryDate = null, DateOnly? previousExpiryDate = null)
     {
         if (r.CropTypeId <= 0 || r.GrowingAreaId <= 0)
             throw new ArgumentException("Vui lòng chọn nông sản và vùng trồng hợp lệ.");
@@ -19,6 +20,12 @@ public static class SupplierBatchValidation
             throw new ArgumentException("Ngày giao dự kiến không được trước ngày thu hoạch.");
         if (r.ExpiryDate < r.HarvestDate)
             throw new ArgumentException("Ngày hết hạn không được trước ngày thu hoạch.");
+        if (r.ExpectedDeliveryDate is { } delivery && delivery <= today && delivery != previousDeliveryDate)
+            throw new ArgumentException("Ngày giao hàng dự kiến phải ở tương lai theo giờ Việt Nam.");
+        if (r.ExpiryDate is { } expiry && expiry <= today && expiry != previousExpiryDate)
+            throw new ArgumentException("Ngày hết hạn dự kiến phải ở tương lai theo giờ Việt Nam.");
+        if (r.ExpiryDate < r.ExpectedDeliveryDate)
+            throw new ArgumentException("Ngày hết hạn dự kiến không được trước ngày giao hàng dự kiến.");
         ValidateDecimal(r.DeclaredQuantity, 18, 3, "Số lượng khai báo", true);
         if (r.PackageCount is <= 0)
             throw new ArgumentException("Số kiện phải là số nguyên dương.");

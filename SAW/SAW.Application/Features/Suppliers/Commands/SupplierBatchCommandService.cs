@@ -19,10 +19,10 @@ public class SupplierBatchCommandService(IProductBatchRepository batches, ISuppl
         return supplier;
     }
 
-    private async Task<decimal> Validate(int supplierId, DeclareProductBatchRequest request, CancellationToken ct)
+    private async Task<decimal> Validate(int supplierId, DeclareProductBatchRequest request, CancellationToken ct, ProductBatch? existing = null)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        var weight = SupplierBatchValidation.ValidateAndCalculateWeight(request, today);
+        var weight = SupplierBatchValidation.ValidateAndCalculateWeight(request, today, existing?.ExpectedDeliveryDate, existing?.ExpiryDate);
         if (!await batches.IsCropTypeRegisteredForSupplierAsync(supplierId, request.CropTypeId, ct))
             throw new ArgumentException("Nông sản chưa được đăng ký hoặc không còn hoạt động.");
         if (!await batches.IsGrowingAreaRegisteredForSupplierAsync(supplierId, request.GrowingAreaId, ct))
@@ -62,7 +62,7 @@ public class SupplierBatchCommandService(IProductBatchRepository batches, ISuppl
         var batch = await OwnedBatch(id, supplier.SupplierId, ct);
         if (batch.BatchStatus != "SUBMITTED") throw new ConflictException("Lô hàng đã được xử lý. Vui lòng tải lại dữ liệu.");
         if (request.ExpectedCreatedAt is null) throw new ArgumentException("Thiếu phiên bản lô hàng. Vui lòng tải lại dữ liệu.");
-        var weight = await Validate(supplier.SupplierId, request, ct);
+        var weight = await Validate(supplier.SupplierId, request, ct, batch);
         Apply(batch, request, weight);
         await batches.UpdateProductBatchAsync(batch,
             History(batch, accountId, "SUBMITTED", "SUBMITTED", "Cập nhật khai báo lô hàng."),

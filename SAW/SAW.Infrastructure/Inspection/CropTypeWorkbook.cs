@@ -106,7 +106,9 @@ public static class CropTypeWorkbook
                 ?? throw new InvalidDataException($"Thiếu sheet {DataSheet}.");
             var data = ((WorksheetPart)book.GetPartById(sheet.Id!.Value!)).Worksheet.GetFirstChild<SheetData>()
                 ?? throw new InvalidDataException("Thiếu dữ liệu.");
-            string Value(Cell cell) => cell.DataType?.Value == CellValues.SharedString
+            string Value(Cell cell) => cell.DataType?.Value == CellValues.Boolean
+                ? cell.CellValue?.InnerText switch { "1" => "TRUE", "0" => "FALSE", _ => cell.CellValue?.InnerText ?? "" }
+                : cell.DataType?.Value == CellValues.SharedString
                 ? (book.SharedStringTablePart?.SharedStringTable?.Elements<SharedStringItem>().ElementAt(int.Parse(cell.InnerText, CultureInfo.InvariantCulture)).InnerText ?? "").Trim()
                 : (cell.InlineString?.InnerText ?? cell.CellValue?.InnerText ?? "").Trim();
             var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

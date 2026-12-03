@@ -54,7 +54,19 @@ public sealed class AuditLogRepository(AppDbContext dbContext) : IAuditLogReposi
         if (!string.IsNullOrWhiteSpace(filter.EntityName))
         {
             var entity = filter.EntityName.Trim();
-            query = query.Where(x => x.EntityName.Contains(entity));
+            string[]? aliases = entity.ToUpperInvariant() switch
+            {
+                "INSPECTION_STANDARD_SET" or "INSPECTION_STANDARD_SETS" => ["INSPECTION_STANDARD_SET", "INSPECTION_STANDARD_SETS"],
+                "INSPECTION_STANDARD_VERSION" or "INSPECTION_STANDARD_VERSIONS" => ["INSPECTION_STANDARD_VERSION", "INSPECTION_STANDARD_VERSIONS"],
+                "ACCOUNT" or "ACCOUNTS" => ["ACCOUNT", "ACCOUNTS"],
+                "PRODUCT_BATCH" or "PRODUCT_BATCHES" => ["PRODUCT_BATCH", "PRODUCT_BATCHES"],
+                "PURCHASE_ORDER" or "PURCHASE_ORDERS" => ["PURCHASE_ORDER", "PURCHASE_ORDERS"],
+                "GOODS_RECEIPT" or "GOODS_RECEIPTS" => ["GOODS_RECEIPT", "GOODS_RECEIPTS"],
+                "GOODS_ISSUE" or "GOODS_ISSUES" => ["GOODS_ISSUE", "GOODS_ISSUES"],
+                _ => null
+            };
+            query = aliases is null ? query.Where(x => x.EntityName.Contains(entity))
+                : query.Where(x => aliases.Contains(x.EntityName));
         }
         if (!string.IsNullOrWhiteSpace(filter.Status))
         {

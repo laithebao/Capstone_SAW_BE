@@ -125,13 +125,13 @@ public class SupplierSqlIntegrationTests : IAsyncLifetime
     {
         SupplyContractId = _contractId, CropTypeId = _cropId, GrowingAreaId = _areaId, ProductName = "Cam", HarvestDate = new(2026, 1, 1),
         Unit = "Thùng", DeclaredQuantity = 10, PackageCount = 10, PackageUnitWeightKg = 10,
-        ExpectedDeliveryDate = new DateOnly(2026, 1, 8), EvidenceDocumentUrls = documents
+        ExpectedDeliveryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1), EvidenceDocumentUrls = documents
     };
     private UpdateProductBatchRequest Update(SupplierBatchStatusResponse detail, List<string>? documents = null) => new()
     {
         CropTypeId = _cropId, GrowingAreaId = _areaId, ProductName = "Cam mới", HarvestDate = new(2026, 1, 1),
         Unit = "Kg", DeclaredQuantity = 250, ExpectedCreatedAt = detail.CreatedAt,
-        ExpectedUpdatedAt = detail.UpdatedAt, ExpectedDeliveryDate = new DateOnly(2026, 1, 8),
+        ExpectedUpdatedAt = detail.UpdatedAt, ExpectedDeliveryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1),
         EvidenceDocumentUrls = documents
     };
 
