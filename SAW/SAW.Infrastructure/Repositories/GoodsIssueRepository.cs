@@ -24,7 +24,7 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
             await ValidateLinesAsync(db, order, request.Lines, allocations, ct);
             var issue = new GoodsIssue { IssueCode = "GI-" + Guid.NewGuid().ToString("N").ToUpperInvariant(),
                 PurchaseOrderId = order.PurchaseOrderId, OperationAccountId = actorId, IssueStatus = "DRAFT",
-                IssuedAt = request.IssuedDate.ToDateTime(TimeOnly.MinValue), ReceiverName = request.ReceiverName, Note = request.Note };
+                IssuedAt = request.IssuedDate.ToDateTime(TimeOnly.MinValue), ReceiverName = await RecipientAsync(db, order.DistributorId, ct), Note = request.Note };
             db.GoodsIssues.Add(issue);
             foreach (var line in request.Lines) issue.GoodsIssueDetails.Add(Line(line, allocations));
             await db.SaveChangesAsync(ct);
@@ -52,7 +52,7 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
             await db.SaveChangesAsync(ct);
             issue.GoodsIssueDetails.Clear();
             foreach (var line in request.Lines) issue.GoodsIssueDetails.Add(Line(line, allocations));
-            issue.IssuedAt = request.IssuedDate.ToDateTime(TimeOnly.MinValue); issue.ReceiverName = request.ReceiverName; issue.Note = request.Note;
+            issue.IssuedAt = request.IssuedDate.ToDateTime(TimeOnly.MinValue); issue.ReceiverName = await RecipientAsync(db, order.DistributorId, ct); issue.Note = request.Note;
             Receipt(db, "UPDATE_GOODS_ISSUE", request.RequestId, actorId, payload, id, before,
                 new { issue.IssuedAt, issue.ReceiverName, issue.Note, Lines = request.Lines }, "Chỉnh sửa phiếu xuất nháp; chưa giảm tồn kho.");
             await db.SaveChangesAsync(ct); return true;
@@ -86,6 +86,7 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
                 Reservations = allocations.Values.OrderBy(r => r.InventoryReservationId)
                     .Select(r => new { r.InventoryReservationId, r.ReservedQuantity, r.PickedQuantity, r.ReservationStatus }).ToList() };
             var now = DateTime.UtcNow;
+            issue.ReceiverName = await RecipientAsync(db, order.DistributorId, ct);
             issue.IssueStatus = "COMMITTED"; issue.CommittedAt = now;
             await db.SaveChangesAsync(ct);
             // The reservation trigger installed by FixGoodsIssueWorkflowTriggers owns net held kg. Preserve
@@ -126,6 +127,14 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
             await db.QueueGoodsIssueNotificationAsync(issue, actorId, ct);
             await db.SaveChangesAsync(ct); return true;
         }, ct);
+    }
+    private static async Task<string> RecipientAsync(AppDbContext db, int distributorId, CancellationToken ct)
+    {
+        var recipient = await db.Distributors.AsNoTracking().Where(d => d.DistributorId == distributorId)
+            .Select(d => new { d.ContactPerson, d.Account.FullName, d.DistributorName }).SingleAsync(ct);
+        return new[] { recipient.ContactPerson, recipient.FullName, recipient.DistributorName }
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim()
+            ?? throw new ConflictException("Nhà phân phối chưa có thông tin người nhận. Vui lòng hoàn thiện hồ sơ trước khi xuất kho.");
     }
     private async Task<long> FindOrderAsync(long id, CancellationToken ct)
     {

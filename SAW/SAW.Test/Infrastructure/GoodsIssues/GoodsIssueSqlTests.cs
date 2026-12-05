@@ -92,6 +92,29 @@ public sealed class GoodsIssueSqlTests(GoodsIssueSqlFixture fixture) : IClassFix
         return JsonSerializer.Serialize(new { stocks, reservations, order, batch, Picks = await db.PickingHistories.CountAsync(h => h.InventoryReservation.OrderDetailId == s.LineId) });
     }
     private static ConfirmGoodsIssueRequest Confirm(IssueDetail detail) => new(Guid.NewGuid(), detail.Snapshot);
+
+    [ReceivingSqlFact]
+    public async Task RecipientIsDerivedFromOrderProfileAndCommittedNameRemainsAnImmutableSnapshot()
+    {
+        var s = await ScenarioAsync();
+        await using var db = F.Context();
+        var order = await db.PurchaseOrders.Include(o => o.Distributor).ThenInclude(d => d.Account).SingleAsync(o => o.PurchaseOrderId == s.OrderId);
+        order.Distributor.ContactPerson = " Contact A "; await db.SaveChangesAsync();
+        Assert.Equal("Contact A", (await Service().OrderAsync(s.OrderId, default)).ReceiverName);
+        var input = await RequestAsync(s);
+        var draft = await Service().CreateAsync(input with { ReceiverName = "Client cannot choose another recipient" }, F.ActorId, default);
+        Assert.Equal("Contact A", draft.ReceiverName);
+        var edited = await Service().UpdateDraftAsync(draft.Summary.Id,
+            new(Guid.NewGuid(), draft.Snapshot, Today, "Other recipient", null, input.Lines), F.ActorId, default);
+        Assert.Equal("Contact A", edited.ReceiverName);
+        order.Distributor.ContactPerson = "Contact B"; await db.SaveChangesAsync();
+        var confirm = Confirm(edited);
+        var committed = await Service().ConfirmAsync(edited.Summary.Id, confirm, F.ActorId, default);
+        Assert.Equal("Contact B", committed.ReceiverName);
+        order.Distributor.ContactPerson = "Contact C"; await db.SaveChangesAsync();
+        Assert.Equal("Contact B", (await Service().GetAsync(committed.Summary.Id, default)).ReceiverName);
+        Assert.Equal("Contact B", (await Service().ConfirmAsync(committed.Summary.Id, confirm, F.ActorId, default)).ReceiverName);
+    }
     [ReceivingSqlFact]
     public async Task Issue_notifications_skip_drafts_and_reach_participants_once_on_actual_dispatch()
     {
@@ -143,10 +166,10 @@ public sealed class GoodsIssueSqlTests(GoodsIssueSqlFixture fixture) : IClassFix
         var draft = await Service().CreateAsync(input, F.ActorId, default);
         Assert.Equal(before, await StockStateAsync(s)); Assert.Equal("DRAFT", draft.Summary.IssueStatus);
         Assert.Equal(draft.Summary.Id, (await Service().CreateAsync(input, F.ActorId, default)).Summary.Id);
-        Assert.Equal("Test receiver", draft.ReceiverName); Assert.Equal("Test note", draft.Note);
+        Assert.Equal("Issue buyer", draft.ReceiverName); Assert.Equal("Test note", draft.Note);
         var edited = await Service().UpdateDraftAsync(draft.Summary.Id, new(Guid.NewGuid(), draft.Snapshot, Today.AddDays(-1), null, null, [new(input.Lines[0].ReservationId, 100)]), F.ActorId, default);
         Assert.Equal(before, await StockStateAsync(s)); Assert.NotEqual(draft.Snapshot, edited.Snapshot);
-        Assert.Null(edited.Note); Assert.Null(edited.ReceiverName); Assert.Equal(draft.Summary.IssueCode, edited.Summary.IssueCode);
+        Assert.Null(edited.Note); Assert.Equal("Issue buyer", edited.ReceiverName); Assert.Equal(draft.Summary.IssueCode, edited.Summary.IssueCode);
         Assert.Equal(draft.Summary.OperationStaffName, edited.Summary.OperationStaffName); Assert.Equal(s.OrderId, edited.Summary.PurchaseOrderId);
         await using var db = F.Context(); var audits = await db.AuditLogs.CountAsync();
         var list = await Service().SearchAsync(new(Search: s.Code), default); Assert.Contains(list.Items, g => g.Id == draft.Summary.Id);
