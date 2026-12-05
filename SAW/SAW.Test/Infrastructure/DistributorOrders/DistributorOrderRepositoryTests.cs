@@ -43,6 +43,30 @@ public sealed class DistributorOrderRepositoryTests
         Assert.Empty((await Repository(db).PublicCatalogAsync(new DistributorQuery(Search: "does-not-exist"), default)).Items);
     }
 
+    [Fact]
+    public async Task CatalogSelectsFirstOwnedBatchImageSkipsPdfProfileEvidenceAndChangesUrlWhenImageChanges()
+    {
+        await using var db = Database(); var batch = await SeedAsync(db); batch.Supplier.AccountId = 7;
+        var repo = Repository(db);
+        Assert.Null(Assert.Single((await repo.CatalogAsync(1, new(), default)).Items).ImageUrl);
+        var first = new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = 7, SupplierId = batch.SupplierId, ProductBatchId = batch.ProductBatchId,
+            Purpose = "DOCUMENT", ContentType = "image/png", FileName = "first.png", StorageName = "first.png", CreatedAt = DateTime.UtcNow.AddDays(-1) };
+        var second = new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = 7, SupplierId = batch.SupplierId, ProductBatchId = batch.ProductBatchId,
+            Purpose = "DOCUMENT", ContentType = "image/jpeg", FileName = "second.jpg", StorageName = "second.jpg", CreatedAt = DateTime.UtcNow };
+        db.AddRange(first, second,
+            new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = 7, SupplierId = batch.SupplierId, ProductBatchId = batch.ProductBatchId, Purpose = "DOCUMENT", ContentType = "application/pdf" },
+            new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = 7, SupplierId = batch.SupplierId, Purpose = "DOCUMENT", ContentType = "image/png" },
+            new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = 99, SupplierId = batch.SupplierId, ProductBatchId = batch.ProductBatchId, Purpose = "DOCUMENT", ContentType = "image/png" });
+        await db.SaveChangesAsync();
+        var expected = $"/api/supplier-files/batches/{batch.ProductBatchId}/image?version={first.SupplierFileId:N}";
+        Assert.Equal(expected, Assert.Single((await repo.PublicCatalogAsync(new(), default)).Items).ImageUrl);
+        Assert.Equal(expected, Assert.Single((await repo.CatalogAsync(1, new(), default)).Items).ImageUrl);
+        first.SupplierId = null; first.ProductBatchId = null; await db.SaveChangesAsync();
+        Assert.EndsWith($"version={second.SupplierFileId:N}", Assert.Single((await repo.CatalogAsync(1, new(), default)).Items).ImageUrl);
+        second.SupplierId = null; second.ProductBatchId = null; await db.SaveChangesAsync();
+        Assert.Null(Assert.Single((await repo.CatalogAsync(1, new(), default)).Items).ImageUrl);
+    }
+
     [Theory]
     [InlineData("unpublished")]
     [InlineData("zero-price")]

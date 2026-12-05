@@ -79,7 +79,7 @@ public class SupplierFilesController(AppDbContext db, IConfiguration config, IWe
             NotFound(new { message = "File không còn trên nơi lưu trữ." });
     }
 
-    // Only the currently linked avatar is public; documents always require the owning account.
+    // Profile evidence stays private; only the linked avatar and published lot images are public.
     [AllowAnonymous]
     [HttpGet("{id:guid}/avatar")]
     public async Task<IActionResult> Avatar(Guid id, CancellationToken ct)
@@ -90,6 +90,22 @@ public class SupplierFilesController(AppDbContext db, IConfiguration config, IWe
             db.Accounts.Any(a => a.AccountId == f.AccountId && a.AvatarUrl == url), ct);
         if (file is null) return NotFound();
         var path = Path.Combine(StorageRoot, file.StorageName);
+        return System.IO.File.Exists(path) ? PhysicalFile(path, file.ContentType) : NotFound();
+    }
+
+    [AllowAnonymous]
+    [HttpGet("batches/{batchId:long}/image")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> CatalogImage(long batchId, CancellationToken ct)
+    {
+        var file = await SupplierFileLinks.CatalogImages(db).Where(file => file.ProductBatchId == batchId)
+            .OrderBy(file => file.CreatedAt).ThenBy(file => file.SupplierFileId).FirstOrDefaultAsync(ct);
+        if (file is null) return NotFound();
+        var root = StorageRoot;
+        var path = Path.GetFullPath(Path.Combine(root, file.StorageName));
+        if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return NotFound();
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
         return System.IO.File.Exists(path) ? PhysicalFile(path, file.ContentType) : NotFound();
     }
 }

@@ -6,15 +6,15 @@ public sealed record DistributorPage<T>(IReadOnlyList<T> Items, int TotalCount, 
 public enum CatalogSort { Newest, PriceAscending, PriceDescending }
 public sealed record CatalogLot(long BatchId, string BatchCode, string ProductName, string CropName,
     string SupplierName, string Origin, string? QualityGrade, DateOnly HarvestDate,
-    DateOnly? ExpiryDate, decimal WeightKg, decimal WholeLotPrice);
+    DateOnly? ExpiryDate, decimal WeightKg, decimal WholeLotPrice, string? ImageUrl = null);
 public sealed record PublicCatalogLot(long BatchId, string BatchCode, string ProductName, string CropName,
-    string? QualityGrade, DateOnly? ExpiryDate, decimal WeightKg, decimal WholeLotPrice);
+    string? QualityGrade, DateOnly? ExpiryDate, decimal WeightKg, decimal WholeLotPrice, string? ImageUrl = null);
 public sealed record DistributorLotDetail(long BatchId, string BatchCode, string ProductName, string CropName,
     string CategoryName, string SupplierName, string Origin, string Province, string District, string Ward,
     string? QualityGrade, DateOnly HarvestDate, DateOnly? ExpiryDate, decimal WeightKg, decimal? WholeLotPrice,
     string BatchStatus, bool CanPurchase, string? PackagingType, int? PackageCount, decimal? PackageUnitWeightKg,
     decimal? MinTempC, decimal? MaxTempC, decimal? MinHumidityPct, decimal? MaxHumidityPct,
-    string? QcResult, DateTime? QcCompletedAt, string? InspectionStandardName, int? InspectionStandardVersionNo);
+    string? QcResult, DateTime? QcCompletedAt, string? InspectionStandardName, int? InspectionStandardVersionNo, string? ImageUrl = null);
 public sealed record SelectedLot(long BatchId, decimal ExpectedPrice, decimal ExpectedWeightKg);
 public sealed record CreateDistributorOrderRequest(Guid RequestId, List<SelectedLot> Lots,
     string DeliveryAddress, string ContactPhone, DateOnly? ExpectedDeliveryDate, string? Note);

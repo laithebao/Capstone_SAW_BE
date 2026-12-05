@@ -156,13 +156,18 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         return null;
     }
 
-    public async Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct, string? search = null)
     {
         page = Math.Clamp(page, 1, 1000); pageSize = Math.Clamp(pageSize, 1, 100);
         var query = db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).AsQueryable();
         var normalizedStatus = status?.Trim().ToUpperInvariant();
         if (normalizedStatus == "HISTORY") query = query.Where(o => o.OrderStatus != "PENDING");
         else if (!string.IsNullOrEmpty(normalizedStatus)) query = query.Where(o => o.OrderStatus == normalizedStatus);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(o => o.OrderCode.Contains(term) || o.Distributor.DistributorName.Contains(term));
+        }
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.PurchaseOrderId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         var items = new List<WarehouseDistributorOrderSummary>(rows.Count);
@@ -178,9 +183,20 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
 
     public async Task<WarehouseDistributorOrderDetail> GetDistributorOrderAsync(long id, CancellationToken ct)
     {
-        var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).Include(o => o.OrderDetails).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
+        var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).ThenInclude(d => d.Account).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).Include(o => o.OrderDetails).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
             ?? throw new NotFoundException("Không tìm thấy đơn nhà phân phối.");
-        return await ToOrderDetail(order, ct);
+        var history = await db.OrderStatusHistories.AsNoTracking().Where(h => h.PurchaseOrderId == id)
+            .OrderBy(h => h.ChangedAt).ThenBy(h => h.OrderStatusHistoryId)
+            .Select(h => new WarehouseOrderEvent(h.OldStatus, h.NewStatus, h.ChangedAt, h.ChangeReason,
+                h.ChangedByAccount == null ? null : h.ChangedByAccount.FullName)).ToListAsync(ct);
+        return (await ToOrderDetail(order, ct)) with
+        {
+            DistributorCode = order.Distributor.DistributorCode,
+            ReceiverName = new[] { order.Distributor.ContactPerson, order.Distributor.Account?.FullName, order.Distributor.DistributorName }
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim(),
+            ApprovedAt = order.ApprovedAt, ReceivedAt = order.ReceivedAt,
+            RejectionReason = order.RejectionReason, History = history
+        };
     }
 
     public async Task<WarehouseDistributorOrderDetail> ApproveDistributorOrderAsync(int actorAccountId, long id, CancellationToken ct)
@@ -264,7 +280,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         var batchIds = order.OrderDetails.Where(d => d.RequestedProductBatchId != null).Select(d => d.RequestedProductBatchId!.Value).ToList();
         var today = SAW.Domain.Common.VietnamTime.Today;
         var stock = await db.Inventories.AsNoTracking().Where(i => !BatchHandlingEligibility.PendingHandlingBatches(db).Contains(i.ProductBatchId) && (batchIds.Contains(i.ProductBatchId) || cropIds.Contains(i.ProductBatch.CropTypeId)) && i.ProductBatch.BatchStatus == "IN_STOCK" && (i.ProductBatch.ExpiryDate == null || i.ProductBatch.ExpiryDate >= today)).GroupBy(i => new { i.ProductBatchId, i.ProductBatch.CropTypeId }).Select(g => new { g.Key.ProductBatchId, g.Key.CropTypeId, Available = g.Sum(i => i.AvailableQuantity) }).ToListAsync(ct);
-        var lines = order.OrderDetails.Select(d => { var available = stock.Where(s => d.RequestedProductBatchId.HasValue ? s.ProductBatchId == d.RequestedProductBatchId : s.CropTypeId == d.CropTypeId).Sum(s => s.Available); return new WarehouseDistributorOrderLine(d.OrderDetailId, d.CropType.CropName, d.RequestedProductBatch?.BatchCode, d.RequestedWeightKg, available, d.UnitPrice, d.ApprovedWeightKg, available >= d.RequestedWeightKg); }).ToList();
+        var lines = order.OrderDetails.Select(d => { var available = stock.Where(s => d.RequestedProductBatchId.HasValue ? s.ProductBatchId == d.RequestedProductBatchId : s.CropTypeId == d.CropTypeId).Sum(s => s.Available); return new WarehouseDistributorOrderLine(d.OrderDetailId, d.RequestedProductBatch?.ProductName ?? d.CropType.CropName, d.RequestedProductBatch?.BatchCode, d.RequestedWeightKg, available, d.UnitPrice, d.ApprovedWeightKg, available >= d.RequestedWeightKg); }).ToList();
         var adjustments = await db.StockAdjustmentResolutions.AsNoTracking().Where(r => r.PurchaseOrderId == order.PurchaseOrderId).OrderByDescending(r => r.StockAdjustmentId).Select(r => new WarehouseOrderAdjustment(r.StockAdjustmentId, r.StockAdjustment.AdjustmentCode, r.State)).ToListAsync(ct);
         return new(order.PurchaseOrderId, order.OrderCode, order.OrderStatus, order.Distributor.DistributorName, order.TotalAmount, order.CreatedAt, order.ExpectedDeliveryDate, order.DeliveryAddress, order.ContactPhone, order.OrderNote, lines.All(l => l.StockAvailable), lines, order.CancellationReason, adjustments);
     }

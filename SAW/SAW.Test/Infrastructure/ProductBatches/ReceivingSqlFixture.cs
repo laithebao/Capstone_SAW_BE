@@ -33,6 +33,7 @@ public sealed class ReceivingSqlFixture : IAsyncLifetime
     internal ReceivingSqlFixture(bool useMigrationBaseline) => this.useMigrationBaseline = useMigrationBaseline;
     private readonly string _database = "SAW_UC28_Test_" + Guid.NewGuid().ToString("N");
     public string DeliveryRefusalStoragePath => Path.Combine(Path.GetTempPath(), _database + "-DeliveryRefusals");
+    public string SupplierStoragePath => Path.Combine(Path.GetTempPath(), _database + "-SupplierFiles");
     private string _master = "";
     private bool _created;
     private Process? _api;
@@ -210,6 +211,7 @@ public sealed class ReceivingSqlFixture : IAsyncLifetime
         start.Environment["OpenAI__ApiKey"] = "";
         start.Environment["Qdrant__Endpoint"] = "";
         start.Environment["DeliveryRefusalFiles__StoragePath"] = DeliveryRefusalStoragePath;
+        start.Environment["SupplierFiles__StoragePath"] = SupplierStoragePath;
         start.Environment["Jwt__Key"] = JwtKey;
         start.Environment["Jwt__Issuer"] = "uc28-test";
         start.Environment["Jwt__Audience"] = "uc28-test";
@@ -248,6 +250,10 @@ public sealed class ReceivingSqlFixture : IAsyncLifetime
         var expectedRoot = Path.GetFullPath(Path.Combine(Path.GetTempPath(), _database + "-DeliveryRefusals"));
         if (evidenceRoot != expectedRoot) throw new InvalidOperationException("Unexpected test evidence path.");
         if (Directory.Exists(evidenceRoot)) Directory.Delete(evidenceRoot, recursive: true);
+        var supplierRoot = Path.GetFullPath(SupplierStoragePath);
+        if (supplierRoot != Path.GetFullPath(Path.Combine(Path.GetTempPath(), _database + "-SupplierFiles")))
+            throw new InvalidOperationException("Unexpected test supplier upload path.");
+        if (Directory.Exists(supplierRoot)) Directory.Delete(supplierRoot, recursive: true);
         // Other fixtures may still be using their pools. Clear only this database's pool.
         using (var pool = new SqlConnection(ConnectionString)) SqlConnection.ClearPool(pool);
         await using var master = new SqlConnection(_master);

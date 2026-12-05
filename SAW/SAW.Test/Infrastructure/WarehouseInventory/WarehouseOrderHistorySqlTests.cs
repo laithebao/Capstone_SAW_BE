@@ -22,7 +22,7 @@ public sealed class WarehouseOrderHistorySqlTests : IAsyncLifetime
     public async Task HistoryIncludesPostIssueStatesAndAllPagesWithoutDeletingOrders()
     {
         await using var db = fixture.Context();
-        var buyer = new Distributor { AccountId = fixture.ActorId, DistributorCode = "HISTORY_TEST", DistributorName = "Test buyer", TaxCode = "0123456789" };
+        var buyer = new Distributor { AccountId = fixture.ActorId, DistributorCode = "HISTORY_TEST", DistributorName = "Test buyer", TaxCode = "0123456789", ContactPerson = "Nguyễn Văn Nhận" };
         db.Add(buyer); await db.SaveChangesAsync();
         string[] historyStatuses = ["APPROVED", "RESERVED", "PARTIALLY_PICKED", "PICKED", "PREPARED", "PARTIALLY_ISSUED", "ISSUED", "DISPATCHED", "DELIVERED", "PARTIALLY_REFUSED", "DELIVERY_REFUSED", "RETURNED", "REJECTED", "CANCELLED"];
         var created = DateTime.UtcNow.AddDays(-1);
@@ -58,5 +58,33 @@ public sealed class WarehouseOrderHistorySqlTests : IAsyncLifetime
         Assert.Equal(40, await db.PurchaseOrders.CountAsync());
         using var detail = await client.GetAsync($"/api/warehouse-manager/orders/{target.PurchaseOrderId}");
         Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        using var searched = await client.GetAsync("/api/warehouse-manager/orders?search=HISTORY-001");
+        Assert.Equal(HttpStatusCode.OK, searched.StatusCode);
+        using var searchJson = JsonDocument.Parse(await searched.Content.ReadAsStringAsync());
+        var searchPage = searchJson.RootElement.GetProperty("data").Deserialize<WarehouseDistributorOrderPage>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(1, searchPage.TotalCount); Assert.Equal("HISTORY-001", Assert.Single(searchPage.Items).OrderCode);
+        using var byName = await client.GetAsync("/api/warehouse-manager/orders?search=Test%20buyer");
+        using var nameJson = JsonDocument.Parse(await byName.Content.ReadAsStringAsync());
+        Assert.Equal(40, nameJson.RootElement.GetProperty("data").GetProperty("totalCount").GetInt32());
+        using var mismatch = await client.GetAsync("/api/warehouse-manager/orders?status=CANCELLED&search=HISTORY-001");
+        using var mismatchJson = JsonDocument.Parse(await mismatch.Content.ReadAsStringAsync());
+        Assert.Equal(0, mismatchJson.RootElement.GetProperty("data").GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/warehouse-manager/orders?search=" + new string('a', 201))).StatusCode);
+
+        target.ApprovedAt = created.AddHours(1); target.ReceivedAt = created.AddHours(2);
+        db.OrderStatusHistories.AddRange(
+            new OrderStatusHistory { PurchaseOrderId = target.PurchaseOrderId, NewStatus = "APPROVED", OldStatus = "PENDING", ChangedAt = created.AddHours(1), ChangeReason = "Duyệt đơn", ChangedByAccountId = fixture.ActorId },
+            new OrderStatusHistory { PurchaseOrderId = target.PurchaseOrderId, NewStatus = "PARTIALLY_REFUSED", OldStatus = "DELIVERED", ChangedAt = created.AddHours(3), ChangeReason = "Nhà phân phối báo lô bị hỏng", ChangedByAccountId = fixture.ActorId });
+        await db.SaveChangesAsync();
+        using var enriched = await client.GetAsync($"/api/warehouse-manager/orders/{target.PurchaseOrderId}");
+        Assert.Equal(HttpStatusCode.OK, enriched.StatusCode);
+        using var enrichedJson = JsonDocument.Parse(await enriched.Content.ReadAsStringAsync());
+        var viewed = enrichedJson.RootElement.GetProperty("data").Deserialize<WarehouseDistributorOrderDetail>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal("HISTORY_TEST", viewed.DistributorCode); Assert.Equal("Nguyễn Văn Nhận", viewed.ReceiverName);
+        Assert.Equal(target.ApprovedAt, viewed.ApprovedAt); Assert.Equal(target.ReceivedAt, viewed.ReceivedAt);
+        Assert.Equal(new[] { "APPROVED", "PARTIALLY_REFUSED" }, viewed.History.Select(h => h.NewStatus));
+        Assert.Equal("Nhà phân phối báo lô bị hỏng", viewed.History.Last().Reason);
+        Assert.All(viewed.History, h => Assert.Equal("UC28 Test", h.ActorName));
+        Assert.Equal(40, await db.PurchaseOrders.CountAsync());
     }
 }

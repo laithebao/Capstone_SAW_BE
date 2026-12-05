@@ -15,7 +15,7 @@ public sealed class WarehouseOrdersController(IWarehouseInventoryService service
     private int ActorId() => int.Parse(User.FindFirst("account_id")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0");
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) => Ok(ApiResponse<WarehouseDistributorOrderPage>.Success(await service.GetDistributorOrdersAsync(status, page, pageSize, ct)));
+    public async Task<IActionResult> List([FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default, [FromQuery] string? search = null) => Ok(ApiResponse<WarehouseDistributorOrderPage>.Success(await service.GetDistributorOrdersAsync(status, page, pageSize, ct, search)));
     [HttpGet("{id:long}")]
     public async Task<IActionResult> Get(long id, CancellationToken ct) => Ok(ApiResponse<WarehouseDistributorOrderDetail>.Success(await service.GetDistributorOrderAsync(id, ct)));
     [HttpPost("{id:long}/approve")]

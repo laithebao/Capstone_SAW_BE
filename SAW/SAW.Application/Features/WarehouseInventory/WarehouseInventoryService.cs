@@ -18,7 +18,12 @@ public sealed class WarehouseInventoryService(IWarehouseInventoryRepository repo
             throw new SAW.Application.Exceptions.ConflictException("Giá bán nguyên lô phải lớn hơn 0.");
         return repository.UpdateSaleOfferAsync(batchId, request, ct);
     }
-    public Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct) => repository.GetDistributorOrdersAsync(status, page, pageSize, ct);
+    public Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct, string? search = null)
+    {
+        search = search?.Trim();
+        if (search is { Length: > 200 }) throw new SAW.Application.Exceptions.BadRequestException("Từ khóa tìm đơn hàng không được vượt quá 200 ký tự.");
+        return repository.GetDistributorOrdersAsync(status, page, pageSize, ct, search);
+    }
     public Task<WarehouseDistributorOrderDetail> GetDistributorOrderAsync(long id, CancellationToken ct) => repository.GetDistributorOrderAsync(id, ct);
     public Task<WarehouseDistributorOrderDetail> ApproveDistributorOrderAsync(int actorAccountId, long id, CancellationToken ct) => repository.ApproveDistributorOrderAsync(actorAccountId, id, ct);
     public Task<WarehouseDistributorOrderDetail> RejectDistributorOrderAsync(int actorAccountId, long id, string reason, CancellationToken ct) => repository.RejectDistributorOrderAsync(actorAccountId, id, reason, ct);

@@ -136,6 +136,18 @@ public sealed class DeliveryRefusalSqlTests(DistributorSqlFixture fixture) : ICl
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/order-delivery-refusals/{id}")).StatusCode);
         client.DefaultRequestHeaders.Authorization = Bearer(manager, "WAREHOUSE_MANAGER");
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(view.Images[0].Url)).StatusCode);
+        using var managerReportResponse = await client.GetAsync($"/api/order-delivery-refusals/{id}");
+        Assert.Equal(HttpStatusCode.OK, managerReportResponse.StatusCode);
+        var managerReport = Assert.Single((await managerReportResponse.Content.ReadFromJsonAsync<Envelope<List<DeliveryRefusalView>>>())!.Data);
+        Assert.Equal(view.RequestId, managerReport.RequestId); Assert.Equal(view.Reason, managerReport.Reason);
+        Assert.Equal(view.Images.Select(i => i.Id), managerReport.Images.Select(i => i.Id));
+        using var managerOrderResponse = await client.GetAsync($"/api/warehouse-manager/orders/{id}");
+        Assert.Equal(HttpStatusCode.OK, managerOrderResponse.StatusCode);
+        var managerOrder = (await managerOrderResponse.Content.ReadFromJsonAsync<Envelope<SAW.Application.Features.WarehouseInventory.WarehouseDistributorOrderDetail>>())!.Data;
+        Assert.Equal("DELIVERY_REFUSED", managerOrder.Status);
+        Assert.Contains(managerOrder.History, h => h.NewStatus == "DELIVERY_REFUSED");
+        Assert.Equal(stockBefore, await db.Inventories.SumAsync(i => i.QuantityOnHand));
+        Assert.Equal(receiptCount, await db.GoodsReceipts.CountAsync());
         client.DefaultRequestHeaders.Authorization = null;
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(view.Images[0].Url)).StatusCode);
     }
