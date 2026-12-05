@@ -60,7 +60,7 @@ public sealed class AuthorizationPolicyTests
     private static string ExpectedAccess(Type controller, string action)
     {
         if (controller == typeof(AuthController) && action is "Logout" or "ChangePassword") return AllAuthenticated;
-        if (controller == typeof(SupplierFilesController) && action == "Avatar") return Public;
+        if (controller == typeof(SupplierFilesController) && action is "Avatar" or "CatalogImage") return Public;
         if (controller == typeof(CropTypesController) && action is "Search" or "Get" or "Lookup") return "ADMINISTRATOR,SUPPLIER";
         if (controller == typeof(CategoriesController) && action == "Lookup") return "ADMINISTRATOR,SUPPLIER";
         if (controller == typeof(InspectionStandardsController) && action is "List" or "Create" or "CreateVersion") return "ADMINISTRATOR";

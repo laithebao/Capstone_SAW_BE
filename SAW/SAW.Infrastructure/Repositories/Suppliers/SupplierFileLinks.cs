@@ -11,6 +11,27 @@ public static class SupplierFileLinks
     public static bool IsManaged(string url) => url.StartsWith(Prefix, StringComparison.Ordinal);
     public static bool TryId(string url, out Guid id) => Guid.TryParse(url.Split('/').LastOrDefault(), out id);
 
+    // Only uploaded images of published lots are exposed to catalog viewers.
+    // Profile evidence, PDFs, avatars and uploads from another owner remain private.
+    public static IQueryable<SupplierFile> CatalogImages(AppDbContext db) =>
+        from file in db.Set<SupplierFile>().AsNoTracking()
+        join batch in db.ProductBatches.AsNoTracking() on file.ProductBatchId equals (long?)batch.ProductBatchId
+        where file.Purpose == "DOCUMENT" && (file.ContentType == "image/jpeg" || file.ContentType == "image/png")
+            && file.SupplierId == batch.SupplierId && file.AccountId == batch.Supplier.AccountId
+            && db.BatchSaleOffers.Any(offer => offer.ProductBatchId == batch.ProductBatchId && offer.IsPublished)
+        select file;
+
+    public static async Task<Dictionary<long, string>> CatalogImageUrls(AppDbContext db, IEnumerable<long> batchIds, CancellationToken ct)
+    {
+        var ids = batchIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        var images = await CatalogImages(db).Where(file => ids.Contains(file.ProductBatchId!.Value))
+            .OrderBy(file => file.CreatedAt).ThenBy(file => file.SupplierFileId)
+            .Select(file => new { BatchId = file.ProductBatchId!.Value, file.SupplierFileId }).ToListAsync(ct);
+        return images.GroupBy(file => file.BatchId).ToDictionary(group => group.Key,
+            group => $"{Prefix}batches/{group.Key}/image?version={group.First().SupplierFileId:N}");
+    }
+
     public static async Task ReplaceDocuments(AppDbContext db, int accountId, int supplierId,
         long? batchId, List<string>? urls, CancellationToken ct)
     {

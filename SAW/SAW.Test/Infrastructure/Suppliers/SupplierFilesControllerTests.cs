@@ -132,4 +132,43 @@ public sealed class SupplierFilesControllerTests
         account.AvatarUrl = url; file.Purpose = "DOCUMENT"; await fixture.Db.SaveChangesAsync();
         Assert.IsType<NotFoundResult>(await fixture.Controller(0).Avatar(file.SupplierFileId, default));
     }
+
+    [Fact]
+    public async Task CatalogImageRequiresPublishedBatchOwnedImageAndExistingFile()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Controller().Upload(Upload(Bytes(".png"), "batch.png"));
+        var file = await fixture.Db.Set<SupplierFile>().SingleAsync();
+        var supplier = new Supplier { SupplierId = 1, AccountId = 7, SupplierCode = "S1", SupplierName = "Supplier", TaxCode = "123", Address = "Address", ContactPerson = "Contact" };
+        fixture.Db.Add(new Account { AccountId = 7, Username = "supplier", Email = "supplier@test.invalid", FullName = "Supplier", PasswordHash = "test-only" });
+        fixture.Db.Add(supplier); await fixture.Db.SaveChangesAsync();
+        var batch = new ProductBatch { ProductBatchId = 10, BatchCode = "B1", ProductName = "Produce", Supplier = supplier, Unit = "kg" };
+        fixture.Db.Add(batch); await fixture.Db.SaveChangesAsync();
+        var offer = new BatchSaleOffer { ProductBatch = batch, IsPublished = true, WholeLotPrice = 100 };
+        fixture.Db.Add(offer); file.SupplierId = 1; file.ProductBatchId = 10;
+        await fixture.Db.SaveChangesAsync();
+        var anonymous = fixture.Controller(0);
+        var image = Assert.IsType<PhysicalFileResult>(await anonymous.CatalogImage(10, default));
+        Assert.Equal("image/png", image.ContentType); Assert.True(string.IsNullOrEmpty(image.FileDownloadName));
+        Assert.Equal("nosniff", anonymous.Response.Headers["X-Content-Type-Options"].ToString());
+        Assert.IsType<NotFoundObjectResult>(await anonymous.Download(file.SupplierFileId, default));
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(999, default));
+        offer.IsPublished = false; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        offer.IsPublished = true; file.AccountId = 8; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.AccountId = 7; file.SupplierId = null; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.SupplierId = 1; file.ProductBatchId = null; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.ProductBatchId = 10; file.ContentType = "application/pdf"; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.ContentType = "image/png"; file.Purpose = "AVATAR"; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.Purpose = "DOCUMENT"; var storageName = file.StorageName; file.StorageName = "../outside.png"; await fixture.Db.SaveChangesAsync();
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+        file.StorageName = storageName; await fixture.Db.SaveChangesAsync();
+        File.Delete(image.FileName);
+        Assert.IsType<NotFoundResult>(await anonymous.CatalogImage(10, default));
+    }
 }

@@ -5,6 +5,7 @@ using SAW.Application.Exceptions;
 using SAW.Application.Features.DistributorOrders;
 using SAW.Domain.Entities;
 using SAW.Infrastructure.Persistence;
+using SAW.Infrastructure.Repositories.Suppliers;
 
 namespace SAW.Infrastructure.Repositories;
 
@@ -79,7 +80,9 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(o => new PublicCatalogLot(o.ProductBatchId, o.ProductBatch.BatchCode, o.ProductBatch.ProductName,
                 o.ProductBatch.CropType.CropName, o.ProductBatch.QualityGrade, o.ProductBatch.ExpiryDate,
-                o.ApprovedRemainderWeightKg ?? o.ProductBatch.VerifiedWeightInKg!.Value, o.WholeLotPrice)).ToListAsync(ct);
+                o.ApprovedRemainderWeightKg ?? o.ProductBatch.VerifiedWeightInKg!.Value, o.WholeLotPrice, null)).ToListAsync(ct);
+        var images = await SupplierFileLinks.CatalogImageUrls(db, items.Select(lot => lot.BatchId), ct);
+        items = items.Select(lot => lot with { ImageUrl = images.GetValueOrDefault(lot.BatchId) }).ToList();
         return new(items, total, query.Page, query.PageSize);
     }
 
@@ -103,7 +106,9 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             .Select(o => new CatalogLot(o.ProductBatchId, o.ProductBatch.BatchCode, o.ProductBatch.ProductName,
                 o.ProductBatch.CropType.CropName, o.ProductBatch.Supplier.SupplierName, o.ProductBatch.GrowingArea.AreaName,
                 o.ProductBatch.QualityGrade, o.ProductBatch.HarvestDate, o.ProductBatch.ExpiryDate,
-                o.ApprovedRemainderWeightKg ?? o.ProductBatch.VerifiedWeightInKg!.Value, o.WholeLotPrice)).ToListAsync(ct);
+                o.ApprovedRemainderWeightKg ?? o.ProductBatch.VerifiedWeightInKg!.Value, o.WholeLotPrice, null)).ToListAsync(ct);
+        var images = await SupplierFileLinks.CatalogImageUrls(db, items.Select(lot => lot.BatchId), ct);
+        items = items.Select(lot => lot with { ImageUrl = images.GetValueOrDefault(lot.BatchId) }).ToList();
         return new(items, total, query.Page, query.PageSize);
     }
 
@@ -125,6 +130,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             .Include(q => q.InspectionStandardVersion).ThenInclude(v => v.InspectionStandardSet)
             .Where(q => q.ProductBatchId == id)
             .OrderByDescending(q => q.StartedAt).ThenByDescending(q => q.QcInspectionId).FirstOrDefaultAsync(ct);
+        var images = await SupplierFileLinks.CatalogImageUrls(db, [id], ct);
         return new(lot.ProductBatchId, lot.BatchCode, lot.ProductName, lot.CropType.CropName, lot.CropType.CategoryName,
             lot.Supplier.SupplierName, lot.GrowingArea.AreaName, lot.GrowingArea.Province ?? "", lot.GrowingArea.District ?? "", lot.GrowingArea.Ward ?? "",
             lot.QualityGrade, lot.HarvestDate, lot.ExpiryDate, offer?.ApprovedRemainderWeightKg ?? lot.VerifiedWeightInKg ?? lot.WeightInKg, price, lot.BatchStatus,
@@ -133,7 +139,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             lot.ExpectedMinHumidityPct, lot.ExpectedMaxHumidityPct, qc?.QcResult,
             qc?.CompletedAt is { } completed ? Utc(completed) : null,
             qc?.InspectionStandardVersion.InspectionStandardSet.StandardName,
-            qc?.InspectionStandardVersion.VersionNo);
+            qc?.InspectionStandardVersion.VersionNo, images.GetValueOrDefault(id));
     }
 
     public async Task<DistributorPage<DistributorOrderSummary>> ListAsync(int accountId, DistributorQuery query, CancellationToken ct)

@@ -78,6 +78,50 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         "Đà Nẵng", "0901234567", DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1), null);
 
     [ReceivingSqlFact]
+    public async Task UploadedBatchImageIsConsistentAcrossPublicDistributorAndDetailWithoutExposingOtherEvidence()
+    {
+        var buyer = await BuyerAsync(); var lot = await LotAsync(); var repo = Repository();
+        await using var db = fixture.Context();
+        var batch = await db.ProductBatches.Include(b => b.Supplier).SingleAsync(b => b.ProductBatchId == lot.BatchId);
+        using var api = await fixture.ApiAsync();
+        api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token(batch.Supplier.AccountId, "SUPPLIER"));
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=");
+        using var form = new MultipartFormDataContent();
+        using var content = new ByteArrayContent(png); content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        form.Add(content, "file", "produce.png");
+        var uploaded = await api.PostAsync("/api/supplier-files?purpose=DOCUMENT", form);
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        using var uploadJson = System.Text.Json.JsonDocument.Parse(await uploaded.Content.ReadAsStringAsync());
+        var imageId = uploadJson.RootElement.GetProperty("id").GetGuid();
+        var documentUrl = uploadJson.RootElement.GetProperty("url").GetString()!;
+        await SAW.Infrastructure.Repositories.Suppliers.SupplierFileLinks.ReplaceDocuments(db, batch.Supplier.AccountId, batch.SupplierId,
+            batch.ProductBatchId, [documentUrl], default);
+        db.AddRange(
+            new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = batch.Supplier.AccountId, SupplierId = batch.SupplierId,
+                FileName = "profile.png", StorageName = "profile.png", Purpose = "DOCUMENT", ContentType = "image/png", ByteLength = 9, CreatedAt = DateTime.UtcNow.AddDays(-2) },
+            new SupplierFile { SupplierFileId = Guid.NewGuid(), AccountId = batch.Supplier.AccountId, SupplierId = batch.SupplierId, ProductBatchId = batch.ProductBatchId,
+                FileName = "evidence.pdf", StorageName = "evidence.pdf", Purpose = "DOCUMENT", ContentType = "application/pdf", ByteLength = 9, CreatedAt = DateTime.UtcNow.AddDays(-1) });
+        await db.SaveChangesAsync();
+        var expected = $"/api/supplier-files/batches/{lot.BatchId}/image?version={imageId:N}";
+        Assert.Equal(expected, Assert.Single((await repo.PublicCatalogAsync(new(Search: lot.BatchCode), default)).Items).ImageUrl);
+        Assert.Equal(expected, Assert.Single((await repo.CatalogAsync(buyer, new(Search: lot.BatchCode), default)).Items).ImageUrl);
+        Assert.Equal(expected, (await repo.LotAsync(buyer, lot.BatchId, default)).ImageUrl);
+        api.DefaultRequestHeaders.Authorization = null;
+        var imageResponse = await api.GetAsync(expected);
+        Assert.Equal(HttpStatusCode.OK, imageResponse.StatusCode);
+        Assert.Equal("image/png", imageResponse.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(png, await imageResponse.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.GetAsync(documentUrl)).StatusCode);
+        var offer = await db.BatchSaleOffers.SingleAsync(o => o.ProductBatchId == lot.BatchId);
+        offer.IsPublished = false; await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync(expected)).StatusCode);
+        offer.IsPublished = true; await db.SaveChangesAsync();
+        var image = await db.Set<SupplierFile>().FindAsync(imageId); image!.SupplierId = null; image.ProductBatchId = null; await db.SaveChangesAsync();
+        Assert.Null((await repo.LotAsync(buyer, lot.BatchId, default)).ImageUrl);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync(expected)).StatusCode);
+    }
+
+    [ReceivingSqlFact]
     public async Task Dashboard_AggregatesAllOwnedOrders_OnlyDeliveredSpending_AndRecentFour()
     {
         var buyer = await BuyerAsync(); var stranger = await BuyerAsync(); var repo = Repository();

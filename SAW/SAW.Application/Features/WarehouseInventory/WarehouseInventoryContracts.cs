@@ -96,7 +96,16 @@ public sealed record WarehouseDistributorOrderPage(
 public sealed record WarehouseDistributorOrderDetail(
     long Id, string OrderCode, string Status, string DistributorName, decimal TotalAmount,
     DateTime CreatedAt, DateOnly? ExpectedDeliveryDate, string DeliveryAddress, string? ContactPhone, string? OrderNote, bool StockAvailable,
-    IReadOnlyList<WarehouseDistributorOrderLine> Lines, string? CancellationReason = null, IReadOnlyList<WarehouseOrderAdjustment>? Adjustments = null);
+    IReadOnlyList<WarehouseDistributorOrderLine> Lines, string? CancellationReason = null, IReadOnlyList<WarehouseOrderAdjustment>? Adjustments = null)
+{
+    public string? DistributorCode { get; init; }
+    public string? ReceiverName { get; init; }
+    public DateTime? ApprovedAt { get; init; }
+    public DateTime? ReceivedAt { get; init; }
+    public string? RejectionReason { get; init; }
+    public IReadOnlyList<WarehouseOrderEvent> History { get; init; } = [];
+}
+public sealed record WarehouseOrderEvent(string? OldStatus, string NewStatus, DateTime ChangedAt, string? Reason, string? ActorName);
 public sealed record WarehouseOrderAdjustment(long Id, string Code, string State);
 
 public interface IWarehouseInventoryRepository
@@ -106,7 +115,7 @@ public interface IWarehouseInventoryRepository
     Task<ProductQualityDistributionChart> GetQualityDistributionChartAsync(CancellationToken ct);
     Task<WarehouseSaleOfferPage> GetSaleOffersAsync(string? search, int page, int pageSize, CancellationToken ct);
     Task<WarehouseSaleOfferItem> UpdateSaleOfferAsync(long batchId, WarehouseSaleOfferUpdateRequest request, CancellationToken ct);
-    Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct);
+    Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct, string? search = null);
     Task<WarehouseDistributorOrderDetail> GetDistributorOrderAsync(long id, CancellationToken ct);
     Task<WarehouseDistributorOrderDetail> ApproveDistributorOrderAsync(int actorAccountId, long id, CancellationToken ct);
     Task<WarehouseDistributorOrderDetail> RejectDistributorOrderAsync(int actorAccountId, long id, string reason, CancellationToken ct);
@@ -119,7 +128,7 @@ public interface IWarehouseInventoryService
     Task<ProductQualityDistributionChart> GetQualityDistributionChartAsync(CancellationToken ct);
     Task<WarehouseSaleOfferPage> GetSaleOffersAsync(string? search, int page, int pageSize, CancellationToken ct);
     Task<WarehouseSaleOfferItem> UpdateSaleOfferAsync(long batchId, WarehouseSaleOfferUpdateRequest request, CancellationToken ct);
-    Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct);
+    Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct, string? search = null);
     Task<WarehouseDistributorOrderDetail> GetDistributorOrderAsync(long id, CancellationToken ct);
     Task<WarehouseDistributorOrderDetail> ApproveDistributorOrderAsync(int actorAccountId, long id, CancellationToken ct);
     Task<WarehouseDistributorOrderDetail> RejectDistributorOrderAsync(int actorAccountId, long id, string reason, CancellationToken ct);
