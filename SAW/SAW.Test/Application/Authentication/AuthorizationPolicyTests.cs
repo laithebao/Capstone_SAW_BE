@@ -46,6 +46,7 @@ public sealed class AuthorizationPolicyTests
         [typeof(SupplierFilesController)] = "SUPPLIER",
         [typeof(GrowingAreasController)] = AllAuthenticated,
         [typeof(DistributorOrdersController)] = "DISTRIBUTOR",
+        [typeof(MapsController)] = "DISTRIBUTOR",
         [typeof(OrderReturnsController)] = "DISTRIBUTOR",
         [typeof(OrderDeliveryRefusalsController)] = "DISTRIBUTOR,WAREHOUSE_MANAGER",
         [typeof(AiChatController)] = "DISTRIBUTOR",

@@ -36,6 +36,12 @@ public static class ServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddHttpContextAccessor();
+        services.AddSingleton<SAW.Infrastructure.Maps.VietMapGeocoder>();
+        services.AddHttpClient(SAW.Infrastructure.Maps.VietMapGeocoder.ClientName, client => {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 1024 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartAgriWarehouse/1.0 (+https://github.com/laithebao/Capstone_SAW_BE)");
+        }).RemoveAllLoggers(); // Provider URLs contain the API key; don't log request URLs.
         services.AddHostedService<EmailOutboxWorker>();
         services.AddDbContext<AppDbContext>(options =>
             options.UseSqlServer(

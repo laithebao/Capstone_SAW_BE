@@ -10,7 +10,18 @@ public static class ContractDocument
 {
     public static SupplyContractRevision Build(SupplyContract c, Supplier? s, CropType? crop, IConfiguration? config)
     {
-        var buyer = new { Name = "SMART AGRI-WAREHOUSE (SAW)", TaxCode = config?["SupplyContracts:Buyer:TaxCode"], Address = config?["SupplyContracts:Buyer:Address"], Representative = config?["SupplyContracts:Buyer:Representative"], Contact = config?["SupplyContracts:Buyer:Contact"] };
+        string BuyerValue(string field, string fallback)
+        {
+            var value = config?[$"SupplyContracts:Buyer:{field}"];
+            return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+        }
+        var buyer = new {
+            Name = "SMART AGRI-WAREHOUSE (SAW)",
+            TaxCode = BuyerValue("TaxCode", "049198000723"),
+            Address = BuyerValue("Address", "02 Nam Kỳ Khởi Nghĩa"),
+            Representative = BuyerValue("Representative", "Lại Thế Bảo"),
+            Contact = BuyerValue("Contact", "0348745594")
+        };
         var vi = CultureInfo.GetCultureInfo("vi-VN");
         var sentAt = DateTime.UtcNow;
         string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "Chưa cung cấp" : value;

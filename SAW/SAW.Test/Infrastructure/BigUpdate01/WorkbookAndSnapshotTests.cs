@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using DocumentFormat.OpenXml.Validation;
@@ -75,6 +77,39 @@ public sealed class WorkbookAndSnapshotTests
         using (var doc = SpreadsheetDocument.Open(stream, true)) { doc.WorkbookPart!.WorksheetParts.First().Worksheet!.Descendants<Cell>().First().Append(new CellFormula("1+1")); }
         var parsed = InspectionWorkbook.Parse(stream.ToArray()); Assert.NotEmpty(parsed.Errors); Assert.Null(parsed.Request);
     }
+    [Fact]
+    public void BuyerDefaultsPopulateBothDocumentAndSnapshotWithLeadingZeros()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["SupplyContracts:Buyer:TaxCode"] = "", ["SupplyContracts:Buyer:Address"] = "  "
+        }).Build();
+        var snapshot = ContractDocument.Build(new SupplyContract { ContractCode = "HD-BUYER" }, null, null, config);
+        var expected = new Dictionary<string, string> {
+            ["TaxCode"] = "049198000723", ["Address"] = "02 Nam Kỳ Khởi Nghĩa",
+            ["Representative"] = "Lại Thế Bảo", ["Contact"] = "0348745594"
+        };
+        using var json = JsonDocument.Parse(snapshot.SnapshotJson);
+        foreach (var (field, value) in expected)
+        {
+            Assert.Contains(value, snapshot.Content);
+            Assert.Equal(value, json.RootElement.GetProperty("Buyer").GetProperty(field).GetString());
+        }
+        var buyerSection = snapshot.Content.Split("BÊN A")[1].Split("BÊN B")[0];
+        Assert.DoesNotContain("Chưa cung cấp", buyerSection);
+    }
+
+    [Fact]
+    public void BuyerConfigurationOverridesDefaultsWithoutChangingAnExistingSnapshot()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["SupplyContracts:Buyer:TaxCode"] = " OVERRIDE "
+        }).Build();
+        var snapshot = ContractDocument.Build(new SupplyContract { ContractCode = "HD-BUYER" }, null, null, config);
+        config["SupplyContracts:Buyer:TaxCode"] = "CHANGED";
+        Assert.Contains("Mã số thuế: OVERRIDE", snapshot.Content);
+        Assert.DoesNotContain("CHANGED", snapshot.Content);
+    }
+
     [Fact]
     public void ContractSnapshotKeepsTheSentContentAndDoesNotInventLegalRepresentative()
     {

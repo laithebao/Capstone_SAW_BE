@@ -13,7 +13,10 @@ public sealed record GoodsIssueAllocation(long ReservationId, long OrderDetailId
     decimal ApprovedWeightKg, decimal ReservedWeightKg, decimal PickedWeightKg, decimal IssuedWeightKg,
     decimal RemainingWeightKg, decimal QuantityOnHandKg, bool CanIssue, string? LockReason);
 public sealed record GoodsIssueOrder(long Id, string OrderCode, string DistributorName, string Status,
-    IReadOnlyList<GoodsIssueAllocation> Allocations);
+    IReadOnlyList<GoodsIssueAllocation> Allocations)
+{
+    public string ReceiverName { get; init; } = "";
+}
 public sealed record GoodsIssueLine(long Id, long ReservationId, long OrderDetailId, long InventoryId,
     long ProductBatchId, string BatchCode, string ProductName, int WarehouseLocationId, string LocationName,
     decimal IssuedQuantity, string Unit, decimal WeightInKg);
