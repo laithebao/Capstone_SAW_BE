@@ -118,7 +118,8 @@ public sealed partial class GoodsIssueRepository
                 r.Inventory.WarehouseLocation.LocationCode, r.Inventory.ProductBatch.ExpiryDate, l.ApprovedWeightKg,
                 r.ReservedQuantity, r.PickedQuantity, issued, remaining, r.Inventory.QuantityOnHand, reason is null, reason);
         })).ToList();
-        return new(order.PurchaseOrderId, order.OrderCode, order.Distributor.DistributorName, order.OrderStatus, allocations);
+        return new(order.PurchaseOrderId, order.OrderCode, order.Distributor.DistributorName, order.OrderStatus, allocations)
+        { ReceiverName = await RecipientAsync(db, order.DistributorId, ct) };
     }
     public async Task<GoodsIssueDetail> GetAsync(long id, CancellationToken ct)
     { await using var db = Context(); return await ReadAsync(db, id, ct); }
