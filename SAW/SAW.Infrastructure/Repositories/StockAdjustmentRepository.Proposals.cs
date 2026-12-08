@@ -22,6 +22,8 @@ public sealed partial class StockAdjustmentRepository
             if (await ReplayAsync(db, actorId, request.RequestId, hash, ct)) return true;
             var r = await LockResolutionAsync(db, id, request.ExpectedVersion, ct);
             var a = r.StockAdjustment;
+            if (request.Action != "CLEAR" && await UsesWeightPolicyAsync(db, a.Inventory.ProductBatchId, ct))
+                throw new ConflictException("Đơn theo kg nhận đề xuất tự động sau khi duyệt kiểm đếm; không nhập giá thay thế thủ công.");
             if (r.CoordinatingStockAdjustmentId is { } coordinator && coordinator != id) throw new ConflictException("Mở phiếu đầu mối #" + coordinator + " để xử lý cả nhóm kiểm đếm.");
             var countScope = await CountScopeAsync(db, r, ct);
             var proposals = await db.StockAdjustmentProposals.Where(p => p.StockAdjustmentId == id).OrderByDescending(p => p.Revision).ToListAsync(ct);

@@ -336,6 +336,17 @@ namespace SAW.Infrastructure.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");
 
+                    b.Property<decimal?>("PricePer100Kg")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("PricingMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)")
+                        .HasDefaultValue("LEGACY_WHOLE_LOT");
+
                     b.Property<long?>("RepricedForAdjustmentId")
                         .HasColumnType("bigint");
 
@@ -359,7 +370,7 @@ namespace SAW.Infrastructure.Migrations
 
                     b.ToTable("BATCH_SALE_OFFER", null, t =>
                         {
-                            t.HasCheckConstraint("CK_BATCH_SALE_OFFER_Price", "[WholeLotPrice] > 0");
+                            t.HasCheckConstraint("CK_BATCH_SALE_OFFER_Price", "([PricingMode] = 'LEGACY_WHOLE_LOT' AND [WholeLotPrice] > 0) OR ([PricingMode] = 'WEIGHT_V2' AND [PricePer100Kg] > 0)");
                         });
                 });
 
@@ -457,6 +468,298 @@ namespace SAW.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_CATEGORY_Parent", "[ParentId] IS NULL OR [ParentId] <> [CategoryId]");
                         });
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractConfirmation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AuthorityBasis")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("ChallengeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ConfirmedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ConfirmerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ConsentVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<long>("ContractRevisionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PartyType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("RepresentativeCapacity")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("SupplyContractId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("VerifiedEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("ChallengeId")
+                        .IsUnique();
+
+                    b.HasIndex("SupplyContractId");
+
+                    b.HasIndex("ContractRevisionId", "PartyType")
+                        .IsUnique();
+
+                    b.ToTable("CONTRACT_CONFIRMATION", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractIssueEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Checksum")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<long>("ContractIssueRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StorageName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContractIssueRequestId");
+
+                    b.ToTable("CONTRACT_ISSUE_EVIDENCE", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractIssueRequest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool?>("AcceptRemaining")
+                        .HasColumnType("bit");
+
+                    b.Property<long>("ContractRevisionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<decimal>("ExpectedQuantityKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("IssueType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("NextAction")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("PermittedDeliveryKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<long?>("PreviousRequestId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ProposedResolution")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ReviewedByAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<int>("SubmittedByAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SupplyContractId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("WaiveShortfall")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("WaivedQuantityKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContractRevisionId");
+
+                    b.HasIndex("PreviousRequestId");
+
+                    b.HasIndex("ReviewedByAccountId");
+
+                    b.HasIndex("SubmittedByAccountId");
+
+                    b.HasIndex("SupplyContractId")
+                        .IsUnique()
+                        .HasFilter("[State] = 'PENDING_REVIEW'");
+
+                    b.ToTable("CONTRACT_ISSUE_REQUEST", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractOtpChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AccountId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<long>("ContractRevisionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("InvalidatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OtpHmac")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PartyType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<long>("SupplyContractId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("VerifiedEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("ContractRevisionId");
+
+                    b.HasIndex("SupplyContractId", "AccountId", "CreatedAt");
+
+                    b.ToTable("CONTRACT_OTP_CHALLENGE", (string)null);
                 });
 
             modelBuilder.Entity("SAW.Domain.Entities.CriterionGradeRule", b =>
@@ -791,6 +1094,10 @@ namespace SAW.Infrastructure.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("CreatedAt")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("EmailSnapshot")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2")
@@ -1436,6 +1743,12 @@ namespace SAW.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("QuantityOnHand");
 
+                    b.Property<decimal>("QuarantinedQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)")
+                        .HasDefaultValue(0m);
+
                     b.Property<decimal>("ReservedQuantity")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 3)
@@ -1489,6 +1802,11 @@ namespace SAW.Infrastructure.Migrations
                         .HasColumnType("decimal(18,3)")
                         .HasDefaultValue(0m)
                         .HasColumnName("PickedQuantity");
+
+                    b.Property<long>("PickingHistoryBaselineId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
 
                     b.Property<DateTime?>("ReleasedAt")
                         .HasColumnType("datetime2")
@@ -1825,6 +2143,10 @@ namespace SAW.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("OrderDetailId"));
 
+                    b.Property<decimal?>("AgreedPricePer100Kg")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("ApprovedQuantity")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 3)
@@ -1839,9 +2161,21 @@ namespace SAW.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("ApprovedWeightKg");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("CropTypeId")
                         .HasColumnType("int")
                         .HasColumnName("CropTypeID");
+
+                    b.Property<bool>("IsCancelled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<decimal>("LineSubtotal")
                         .ValueGeneratedOnAddOrUpdate()
@@ -1854,6 +2188,10 @@ namespace SAW.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)")
                         .HasColumnName("LineTotal");
+
+                    b.Property<decimal?>("OriginalAgreedWeightKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
 
                     b.Property<decimal>("PickedWeightKg")
                         .ValueGeneratedOnAdd()
@@ -1916,6 +2254,8 @@ namespace SAW.Infrastructure.Migrations
                     b.HasIndex("RequestedProductBatchId");
 
                     b.ToTable("ORDER_DETAIL", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("SAW.Domain.Entities.OrderReturn", b =>
@@ -2376,6 +2716,11 @@ namespace SAW.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("PurchaseOrderId"));
 
+                    b.Property<int>("AdjustmentVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime?>("ApprovedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("ApprovedAt");
@@ -2388,6 +2733,11 @@ namespace SAW.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)")
                         .HasColumnName("CancellationReason");
+
+                    b.Property<int>("ConfirmedAdjustmentVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("ContactPhone")
                         .HasMaxLength(30)
@@ -2433,6 +2783,13 @@ namespace SAW.Infrastructure.Migrations
                         .HasDefaultValue("PENDING")
                         .HasColumnName("OrderStatus");
 
+                    b.Property<string>("PurchasingPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)")
+                        .HasDefaultValue("LEGACY_WHOLE_LOT");
+
                     b.Property<DateTime?>("ReceivedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("ReceivedAt");
@@ -2453,6 +2810,10 @@ namespace SAW.Infrastructure.Migrations
                     b.Property<Guid?>("RequestId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("RequestId");
+
+                    b.Property<string>("RequestPayloadHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<decimal>("SubtotalAmount")
                         .ValueGeneratedOnAdd()
@@ -2987,6 +3348,9 @@ namespace SAW.Infrastructure.Migrations
                         .HasColumnType("decimal(18,3)")
                         .HasColumnName("DifferenceQuantity");
 
+                    b.Property<long?>("FollowUpOfAdjustmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("InventoryId")
                         .HasColumnType("bigint")
                         .HasColumnName("InventoryID");
@@ -3027,6 +3391,16 @@ namespace SAW.Infrastructure.Migrations
                         .HasColumnType("int")
                         .HasColumnName("ReviewedByAccountID");
 
+                    b.Property<long?>("ScopeOrderDetailId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ScopeType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("BATCH");
+
                     b.Property<decimal>("SystemQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)")
@@ -3046,6 +3420,8 @@ namespace SAW.Infrastructure.Migrations
 
                     b.HasIndex("CreatedByAccountId");
 
+                    b.HasIndex("FollowUpOfAdjustmentId");
+
                     b.HasIndex("InventoryId");
 
                     b.HasIndex("RequestId")
@@ -3053,6 +3429,8 @@ namespace SAW.Infrastructure.Migrations
                         .HasFilter("[RequestId] IS NOT NULL");
 
                     b.HasIndex("ReviewedByAccountId");
+
+                    b.HasIndex("ScopeOrderDetailId");
 
                     b.ToTable("STOCK_ADJUSTMENT", null, t =>
                         {
@@ -3721,6 +4099,13 @@ namespace SAW.Infrastructure.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
 
+                    b.Property<string>("ContractMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)")
+                        .HasDefaultValue("LEGACY_PERIODIC");
+
                     b.Property<string>("ContractStatus")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -3743,11 +4128,21 @@ namespace SAW.Infrastructure.Migrations
                         .HasColumnType("nvarchar(10)");
 
                     b.Property<decimal>("DeliveryQuantityKg")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
+                        .HasPrecision(19, 3)
+                        .HasColumnType("decimal(19,3)");
 
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExpectedDeliveryDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExpectedHarvestDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ProcurementTermsJson")
+                        .HasMaxLength(16000)
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("QualityGrade")
                         .HasMaxLength(5)
@@ -3807,13 +4202,13 @@ namespace SAW.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_SUPPLY_CONTRACT_DateRange", "[EndDate] >= [StartDate]");
 
-                            t.HasCheckConstraint("CK_SUPPLY_CONTRACT_DeliveryPeriod", "[DeliveryPeriod] IN ('WEEK','MONTH')");
+                            t.HasCheckConstraint("CK_SUPPLY_CONTRACT_DeliveryPeriod", "([ContractMode] = 'LEGACY_PERIODIC' AND [DeliveryPeriod] IN ('WEEK','MONTH')) OR ([ContractMode] = 'PREHARVEST_V2' AND [DeliveryPeriod] = 'ONCE')");
 
                             t.HasCheckConstraint("CK_SUPPLY_CONTRACT_DeliveryQuantity", "[DeliveryQuantityKg] > 0");
 
                             t.HasCheckConstraint("CK_SUPPLY_CONTRACT_QualityGrade", "[QualityGrade] IN ('A','B','C','D','E')");
 
-                            t.HasCheckConstraint("CK_SUPPLY_CONTRACT_Status", "[ContractStatus] IN ('PENDING_SUPPLIER','SUPPLIER_REJECTED','PENDING_ADMIN','ADMIN_REJECTED','APPROVED','CANCELLATION_REQUESTED','PENDING_ADMIN_CANCELLATION','CANCELLATION_REJECTED','CANCELLED')");
+                            t.HasCheckConstraint("CK_SUPPLY_CONTRACT_Status", "[ContractStatus] IN ('PENDING_WAREHOUSE','PENDING_SUPPLIER','SUPPLIER_REJECTED','PENDING_ADMIN','ADMIN_REJECTED','APPROVED','CANCELLATION_REQUESTED','PENDING_ADMIN_CANCELLATION','CANCELLATION_REJECTED','CANCELLED')");
 
                             t.HasCheckConstraint("CK_SUPPLY_CONTRACT_UnitPrice", "[UnitPriceVndPerKg] > 0");
                         });
@@ -3983,6 +4378,85 @@ namespace SAW.Infrastructure.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("SAW.Domain.Entities.WeightOrderAmendment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("AgreedPricePer100Kg")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("CancellationThresholdPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("FulfillableWeightKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<long>("OrderDetailId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("OriginalAgreedWeightKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("PreviousLineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("PreviousWeightKg")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal>("ProposedLineTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("RespondedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("RespondedByAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ResponseReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<long>("StockAdjustmentId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderDetailId");
+
+                    b.HasIndex("RespondedByAccountId");
+
+                    b.HasIndex("StockAdjustmentId", "OrderDetailId")
+                        .IsUnique();
+
+                    b.ToTable("WEIGHT_ORDER_AMENDMENT", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("SAW.Domain.Entities.Account", b =>
                 {
                     b.HasOne("SAW.Domain.Entities.Role", "Role")
@@ -4095,6 +4569,96 @@ namespace SAW.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractConfirmation", b =>
+                {
+                    b.HasOne("SAW.Domain.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.ContractOtpChallenge", null)
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.SupplyContractRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ContractRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.SupplyContract", null)
+                        .WithMany()
+                        .HasForeignKey("SupplyContractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractIssueEvidence", b =>
+                {
+                    b.HasOne("SAW.Domain.Entities.ContractIssueRequest", "Request")
+                        .WithMany("Evidence")
+                        .HasForeignKey("ContractIssueRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Request");
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractIssueRequest", b =>
+                {
+                    b.HasOne("SAW.Domain.Entities.SupplyContractRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ContractRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.ContractIssueRequest", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SAW.Domain.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SAW.Domain.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.SupplyContract", null)
+                        .WithMany()
+                        .HasForeignKey("SupplyContractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractOtpChallenge", b =>
+                {
+                    b.HasOne("SAW.Domain.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.SupplyContractRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ContractRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.SupplyContract", null)
+                        .WithMany()
+                        .HasForeignKey("SupplyContractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SAW.Domain.Entities.CriterionGradeRule", b =>
@@ -4795,6 +5359,11 @@ namespace SAW.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("FK_STOCK_ADJUSTMENT_CREATOR");
 
+                    b.HasOne("SAW.Domain.Entities.StockAdjustment", null)
+                        .WithMany()
+                        .HasForeignKey("FollowUpOfAdjustmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SAW.Domain.Entities.Inventory", "Inventory")
                         .WithMany("StockAdjustments")
                         .HasForeignKey("InventoryId")
@@ -4806,6 +5375,11 @@ namespace SAW.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ReviewedByAccountId")
                         .HasConstraintName("FK_STOCK_ADJUSTMENT_REVIEWER");
+
+                    b.HasOne("SAW.Domain.Entities.OrderDetail", null)
+                        .WithMany()
+                        .HasForeignKey("ScopeOrderDetailId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("CreatedByAccount");
 
@@ -5087,6 +5661,28 @@ namespace SAW.Infrastructure.Migrations
                     b.Navigation("Contract");
                 });
 
+            modelBuilder.Entity("SAW.Domain.Entities.WeightOrderAmendment", b =>
+                {
+                    b.HasOne("SAW.Domain.Entities.OrderDetail", "OrderDetail")
+                        .WithMany()
+                        .HasForeignKey("OrderDetailId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SAW.Domain.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("RespondedByAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SAW.Domain.Entities.StockAdjustment", null)
+                        .WithMany()
+                        .HasForeignKey("StockAdjustmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OrderDetail");
+                });
+
             modelBuilder.Entity("SAW.Domain.Entities.Account", b =>
                 {
                     b.Navigation("AccountPermissions");
@@ -5104,6 +5700,11 @@ namespace SAW.Infrastructure.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("SAW.Domain.Entities.ContractIssueRequest", b =>
+                {
+                    b.Navigation("Evidence");
                 });
 
             modelBuilder.Entity("SAW.Domain.Entities.CropType", b =>

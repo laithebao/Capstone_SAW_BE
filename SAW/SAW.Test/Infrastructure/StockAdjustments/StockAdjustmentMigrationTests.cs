@@ -20,15 +20,17 @@ public sealed class StockAdjustmentMigrationTests
             await using var db=f.Context();
             await db.GetService<IMigrator>().MigrateAsync("20261016153240_FixGoodsIssueWorkflowTriggers");
             var batch=await f.BatchAsync();
-            var stock=new Inventory {ProductBatchId=batch.ProductBatchId,QuantityOnHand=100,Unit="kg",LastUpdatedAt=DateTime.UtcNow,
-                WarehouseLocation=new WarehouseLocation {LocationCode="LEGACY-ADJUSTMENT",ZoneName="Fixture",LocationStatus="ACTIVE"}};
-            db.Add(stock);await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO STOCK_ADJUSTMENT(AdjustmentCode,InventoryID,CreatedByAccountID,SystemQuantity,ActualQuantity,AdjustmentType,Reason,AdjustmentStatus,CreatedAt) VALUES('LEGACY-ADJUSTMENT',{stock.InventoryId},{f.ActorId},100,95,'COUNTING_ERROR',N'Legacy reason','PENDING',SYSUTCDATETIME())");
+            // Write the historical inventory shape directly: the current model also has a quarantine column introduced later.
+            var location=new WarehouseLocation {LocationCode="LEGACY-ADJUSTMENT",ZoneName="Fixture",LocationStatus="ACTIVE"};
+            db.Add(location);await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO INVENTORY(ProductBatchID,WarehouseLocationID,QuantityOnHand,ReservedQuantity,Unit,LastUpdatedAt) VALUES({batch.ProductBatchId},{location.WarehouseLocationId},100,0,'kg',SYSUTCDATETIME())");
+            var stockId=await db.Inventories.Where(i=>i.ProductBatchId==batch.ProductBatchId).Select(i=>i.InventoryId).SingleAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO STOCK_ADJUSTMENT(AdjustmentCode,InventoryID,CreatedByAccountID,SystemQuantity,ActualQuantity,AdjustmentType,Reason,AdjustmentStatus,CreatedAt) VALUES('LEGACY-ADJUSTMENT',{stockId},{f.ActorId},100,95,'COUNTING_ERROR',N'Legacy reason','PENDING',SYSUTCDATETIME())");
             var before=await db.Database.SqlQueryRaw<decimal>("SELECT DifferenceQuantity AS Value FROM STOCK_ADJUSTMENT WHERE AdjustmentCode='LEGACY-ADJUSTMENT'").SingleAsync();Assert.Equal(-5,before);
             const string target="20261016163023_AddStockAdjustmentRequestScope";await db.GetService<IMigrator>().MigrateAsync(target);
             var id=await db.StockAdjustments.Where(a=>a.AdjustmentCode=="LEGACY-ADJUSTMENT").Select(a=>a.StockAdjustmentId).SingleAsync();
             var repo=new StockAdjustmentRepository(new DbContextOptionsBuilder<SAW.Infrastructure.Persistence.AppDbContext>().UseSqlServer(f.ConnectionString).Options,new Microsoft.AspNetCore.Http.HttpContextAccessor(),new CloudinaryQrImageStorage(new HttpClient(),new CloudinaryOptions()));
-            await db.GetService<IMigrator>().MigrateAsync(target);Assert.Equal(1,await db.StockAdjustments.CountAsync());Assert.Equal(100,await db.Inventories.Where(i=>i.InventoryId==stock.InventoryId).Select(i=>i.QuantityOnHand).SingleAsync());
+            await db.GetService<IMigrator>().MigrateAsync(target);Assert.Equal(1,await db.StockAdjustments.CountAsync());Assert.Equal(100,await db.Inventories.Where(i=>i.InventoryId==stockId).Select(i=>i.QuantityOnHand).SingleAsync());
             await db.GetService<IMigrator>().MigrateAsync("20261016153240_FixGoodsIssueWorkflowTriggers");
             Assert.Equal(before,await db.Database.SqlQueryRaw<decimal>("SELECT DifferenceQuantity AS Value FROM STOCK_ADJUSTMENT WHERE AdjustmentCode='LEGACY-ADJUSTMENT'").SingleAsync());
             await db.GetService<IMigrator>().MigrateAsync(target);

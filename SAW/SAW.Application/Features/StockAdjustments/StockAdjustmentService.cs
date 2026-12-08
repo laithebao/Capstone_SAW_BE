@@ -28,7 +28,11 @@ public static class StockAdjustmentRules
     }
     public static CreateStockAdjustmentRequest Create(CreateStockAdjustmentRequest r, int actor)
     {
-        Scope(r.ProductBatchId, r.RequestKind, r.InventoryId);
+        Scope(r.ProductBatchId, r.RequestKind, r.OrderId != null && r.RequestKind == "DISPOSAL" ? null : r.InventoryId);
+        if ((r.OrderId == null) != (r.OrderDetailId == null) || r.OrderId is <= 0 || r.OrderDetailId is <= 0
+            || !PickingRules.Amount(r.OutsideDamagedQuantityKg, true) || r.OrderId == null && r.OutsideDamagedQuantityKg != 0
+            || r.OrderId != null && r.InventoryId == null || r.OrderId != null && r.ReplacesStockAdjustmentId != null)
+            throw new BadRequestException("Phạm vi đơn hàng hoặc số lượng ngoài đơn không hợp lệ.");
         GoodsIssueRules.Operation(r.RequestId, actor, r.ExpectedSnapshot, true);
         if (!Types.Contains(r.AdjustmentType) || string.IsNullOrWhiteSpace(r.Reason) || r.Reason.Trim().Length > 1000
             || r.ImageIds is null || r.ImageIds.Count > 5 || r.ImageIds.Any(x => x == Guid.Empty) || r.ImageIds.Distinct().Count() != r.ImageIds.Count
@@ -48,8 +52,12 @@ public sealed class StockAdjustmentService(IStockAdjustmentRepository repository
     { GoodsIssueRules.Page(page, pageSize); return repository.BatchesAsync(GoodsIssueRules.Search(search), page, pageSize, ct); }
     public Task<AdjustmentScope> ScopeAsync(long id, string kind, long? inventoryId, CancellationToken ct)
     { StockAdjustmentRules.Scope(id, kind, inventoryId); return repository.ScopeAsync(id, kind, inventoryId, ct); }
+    public Task<AdjustmentScope> OrderScopeAsync(long id, string kind, long? inventoryId, long orderId, long lineId, CancellationToken ct)
+    { StockAdjustmentRules.Scope(id, kind, kind == "DISPOSAL" ? null : inventoryId); return repository.OrderScopeAsync(id, kind, inventoryId, orderId, lineId, ct); }
     public async Task<AdjustmentDetail> CreateAsync(CreateStockAdjustmentRequest r, int actor, CancellationToken ct)
     { var id = await repository.CreateAsync(StockAdjustmentRules.Create(r, actor), actor, ct); return await repository.GetAsync(id, ct); }
+    public Task<AdjustmentScope> QuarantineScopeAsync(long id, CancellationToken ct)
+    { GoodsIssueRules.Id(id); return repository.QuarantineScopeAsync(id, ct); }
     public Task<AdjustmentImage> UploadAsync(byte[] content, int actor, CancellationToken ct)
     {
         if (actor <= 0) throw new UnauthorizedAccessException();

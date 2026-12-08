@@ -2,6 +2,9 @@ namespace SAW.Domain.Entities;
 
 public class OrderDetail
 {
+    public bool IsCancelled { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
     public long OrderDetailId { get; set; }
     public long PurchaseOrderId { get; set; }
 
@@ -18,6 +21,8 @@ public class OrderDetail
     public decimal PickedWeightKg { get; set; }
 
     public decimal UnitPrice { get; set; }
+    public decimal? AgreedPricePer100Kg { get; set; }
+    public decimal? OriginalAgreedWeightKg { get; set; }
     public decimal TaxAmount { get; set; }
 
     // Computed columns — read-only

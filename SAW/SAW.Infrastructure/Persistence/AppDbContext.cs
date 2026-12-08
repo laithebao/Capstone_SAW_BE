@@ -12,7 +12,7 @@ public partial class AppDbContext : DbContext
     private static readonly HashSet<Type> ExcludedEntityTypes =
     [
         typeof(AuditLog), typeof(RefreshToken), typeof(PasswordResetToken),
-        typeof(EmailVerificationToken), typeof(Notification), typeof(EmailOutbox), typeof(AiChatTurn),
+        typeof(EmailVerificationToken), typeof(ContractOtpChallenge), typeof(Notification), typeof(EmailOutbox), typeof(AiChatTurn),
         // These workflow records have semantic audit receipts after generated keys are saved.
         typeof(StockAdjustmentResolution), typeof(StockAdjustmentProposal), typeof(OrderAmendment), typeof(GoodsIssueInvalidation)
     ];
@@ -41,6 +41,10 @@ public partial class AppDbContext : DbContext
     public DbSet<Distributor> Distributors => Set<Distributor>();
     public DbSet<SupplyContract> SupplyContracts => Set<SupplyContract>();
     public DbSet<SupplyContractRevision> SupplyContractRevisions => Set<SupplyContractRevision>();
+    public DbSet<ContractOtpChallenge> ContractOtpChallenges => Set<ContractOtpChallenge>();
+    public DbSet<ContractConfirmation> ContractConfirmations => Set<ContractConfirmation>();
+    public DbSet<ContractIssueRequest> ContractIssueRequests => Set<ContractIssueRequest>();
+    public DbSet<ContractIssueEvidence> ContractIssueEvidence => Set<ContractIssueEvidence>();
 
     // 03. Crop & Certifications
     public DbSet<CropType> CropTypes => Set<CropType>();
@@ -102,6 +106,7 @@ public partial class AppDbContext : DbContext
     public DbSet<StockAdjustmentResolution> StockAdjustmentResolutions => Set<StockAdjustmentResolution>();
     public DbSet<StockAdjustmentProposal> StockAdjustmentProposals => Set<StockAdjustmentProposal>();
     public DbSet<OrderAmendment> OrderAmendments => Set<OrderAmendment>();
+    public DbSet<WeightOrderAmendment> WeightOrderAmendments => Set<WeightOrderAmendment>();
     public DbSet<GoodsIssueInvalidation> GoodsIssueInvalidations => Set<GoodsIssueInvalidation>();
     public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
 

@@ -7,7 +7,7 @@ public sealed class SupplyContractService(ISupplyContractRepository repository) 
     private static readonly string[] Roles = ["WAREHOUSE_MANAGER", "SUPPLIER", "ADMINISTRATOR"];
     private static readonly string[] Statuses =
     [
-        "PENDING_SUPPLIER", "SUPPLIER_REJECTED", "PENDING_ADMIN", "ADMIN_REJECTED", "APPROVED",
+        "PENDING_WAREHOUSE", "PENDING_SUPPLIER", "SUPPLIER_REJECTED", "PENDING_ADMIN", "ADMIN_REJECTED", "APPROVED",
         "CANCELLATION_REQUESTED", "PENDING_ADMIN_CANCELLATION", "CANCELLATION_REJECTED", "CANCELLED"
     ];
     private static readonly string[] SortFields = ["createdat", "enddate", "unitprice", "deliveryquantity"];
@@ -54,11 +54,12 @@ public sealed class SupplyContractService(ISupplyContractRepository repository) 
     {
         if (warehouseManagerAccountId <= 0 || request.SupplierId <= 0 || request.CropTypeId <= 0)
             throw new BadRequestException("Nhà cung cấp hoặc loại nông sản không hợp lệ.");
-        if (request.DeliveryQuantityKg <= 0)
-            throw new BadRequestException("Sản lượng giao theo chu kỳ phải lớn hơn 0 kg.");
+        if (request.DeliveryQuantityKg <= 0 || request.DeliveryQuantityKg > 999999999999999.999m || decimal.Round(request.DeliveryQuantityKg, 3) != request.DeliveryQuantityKg)
+            throw new BadRequestException("Tổng sản lượng cam kết phải lớn hơn 0, tối đa 3 chữ số thập phân.");
         var deliveryPeriod = Clean(request.DeliveryPeriod)?.ToUpperInvariant();
-        if (deliveryPeriod is null || !DeliveryPeriods.Contains(deliveryPeriod))
-            throw new BadRequestException("Chu kỳ giao phải là theo tuần hoặc theo tháng.");
+        if (deliveryPeriod != "ONCE" || request.Procurement is null)
+            throw new BadRequestException("Hợp đồng mới phải là thu mua trước thu hoạch một lần và có đầy đủ điều khoản mùa vụ.");
+        request.Procurement.Validate(request.StartDate, request.EndDate);
         if (request.UnitPriceVndPerKg <= 0 || request.UnitPriceVndPerKg > 9999999999999999.99m || decimal.Round(request.UnitPriceVndPerKg, 2) != request.UnitPriceVndPerKg)
             throw new BadRequestException("Đơn giá thu mua phải lớn hơn 0.");
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
@@ -89,8 +90,13 @@ public sealed class SupplyContractService(ISupplyContractRepository repository) 
         if (request.DeliveryQuantityKg <= 0)
             throw new BadRequestException("Sản lượng giao theo chu kỳ phải lớn hơn 0 kg.");
         var deliveryPeriod = Clean(request.DeliveryPeriod)?.ToUpperInvariant();
-        if (deliveryPeriod is null || !DeliveryPeriods.Contains(deliveryPeriod))
+        if (deliveryPeriod is null || !DeliveryPeriods.Contains(deliveryPeriod) && deliveryPeriod != "ONCE")
             throw new BadRequestException("Chu kỳ giao phải là theo tuần hoặc theo tháng.");
+        if (deliveryPeriod == "ONCE")
+        {
+            if (request.Procurement is null) throw new BadRequestException("Thiếu điều khoản thu mua trước thu hoạch.");
+            request.Procurement.Validate(request.StartDate, request.EndDate);
+        }
         if (request.UnitPriceVndPerKg <= 0 || request.UnitPriceVndPerKg > 9999999999999999.99m || decimal.Round(request.UnitPriceVndPerKg, 2) != request.UnitPriceVndPerKg)
             throw new BadRequestException("Đơn giá thu mua phải lớn hơn 0.");
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));

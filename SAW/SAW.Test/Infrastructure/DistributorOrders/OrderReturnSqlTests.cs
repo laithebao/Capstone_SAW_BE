@@ -120,7 +120,7 @@ public sealed class OrderReturnSqlTests : IClassFixture<DistributorSqlFixture>
         db.Inventories.Add(stock); db.PurchaseOrders.Add(order); await db.SaveChangesAsync();
         var adjustmentCode = "ADJ-" + Guid.NewGuid().ToString("N");
         var adjustment = new StockAdjustment { AdjustmentCode = adjustmentCode, InventoryId = stock.InventoryId, CreatedByAccountId = staff.AccountId,
-            SystemQuantity = 100, ActualQuantity = 90, AdjustmentType = "DECREASE", Reason = "Hao hụt", CreatedAt = DateTime.UtcNow };
+            SystemQuantity = 100, ActualQuantity = 90, AdjustmentType = "COUNTING_ERROR", Reason = "Hao hụt", CreatedAt = DateTime.UtcNow };
         db.StockAdjustments.Add(adjustment); await db.SaveChangesAsync();
         Assert.True(await db.Notifications.AnyAsync(n => n.AccountId == buyer.AccountId && n.NotificationType == "ORDER_INCIDENT"));
         Assert.False(await db.Notifications.AnyAsync(n => n.AccountId == other.AccountId && n.NotificationType == "ORDER_INCIDENT"));
@@ -135,7 +135,8 @@ public sealed class OrderReturnSqlTests : IClassFixture<DistributorSqlFixture>
         Assert.False(await db.Notifications.AnyAsync(n => n.AccountId == buyer.AccountId && n.NotificationType == "ORDER_PROPOSAL"));
         proposal.ProposalStatus = "SENT"; proposal.SentAt = DateTime.UtcNow; await db.SaveChangesAsync();
         Assert.True(await db.Notifications.AnyAsync(n => n.AccountId == buyer.AccountId && n.NotificationType == "ORDER_PROPOSAL"));
-        adjustment.AdjustmentStatus = "APPROVED"; adjustment.ReviewNote = "Đã xử lý"; await db.SaveChangesAsync();
+        stock.QuantityOnHand=90;resolution.State="RESOLVED";await db.SaveChangesAsync();
+        adjustment.AdjustmentStatus = "APPROVED"; adjustment.ReviewNote = "Đã xử lý"; adjustment.ReviewedByAccountId=manager.AccountId;adjustment.ReviewedAt=DateTime.UtcNow;await db.SaveChangesAsync();
         Assert.True(await db.Notifications.AnyAsync(n => n.AccountId == staff.AccountId && n.Message.Contains(adjustmentCode) && n.Message.Contains("Đã xử lý")));
     }
 }

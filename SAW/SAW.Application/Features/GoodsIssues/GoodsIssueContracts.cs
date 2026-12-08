@@ -16,6 +16,7 @@ public sealed record GoodsIssueOrder(long Id, string OrderCode, string Distribut
     IReadOnlyList<GoodsIssueAllocation> Allocations)
 {
     public string ReceiverName { get; init; } = "";
+    public string PurchasingPolicy { get; init; } = "LEGACY_WHOLE_LOT";
 }
 public sealed record GoodsIssueLine(long Id, long ReservationId, long OrderDetailId, long InventoryId,
     long ProductBatchId, string BatchCode, string ProductName, int WarehouseLocationId, string LocationName,

@@ -7,16 +7,18 @@ namespace SAW.Test.Application.DistributorOrders;
 public sealed class DistributorOrderValidationTests
 {
     private static readonly DateOnly Today = new(2026, 10, 7);
-    private static CreateDistributorOrderRequest Valid() => new(Guid.NewGuid(), [new(1, 1500000m, 100m)],
-        "  10 Đà Nẵng  ", "0901234567", Today.AddDays(1), "  Nguyên lô  ");
+    private static CreateDistributorOrderRequest Valid() => new(Guid.NewGuid(), [new(1, 0, 100m){RequestedWeightKg=100,ExpectedPricePer100Kg=1500000}],
+        "  10 Đà Nẵng  ", "0901234567", Today.AddDays(1), "  Mua theo kg  "){AcceptedPolicyVersion=WeightPurchasePolicy.Version};
 
     [Fact]
-    public void WholeLotRequest_HasNoEditableQuantity_AndTrimsDeliveryFields()
+    public void WeightRequest_PreservesExplicitRequestedKg_AndTrimsDeliveryFields()
     {
         var normalized = DistributorOrderService.ValidateCreate(Valid(), Today);
         Assert.Equal("10 Đà Nẵng", normalized.DeliveryAddress);
-        Assert.Equal("Nguyên lô", normalized.Note);
-        Assert.DoesNotContain(typeof(SelectedLot).GetProperties(), p => p.Name is "Quantity" or "RequestedQuantity");
+        Assert.Equal("Mua theo kg", normalized.Note);
+        Assert.Equal(100,Assert.Single(normalized.Lots).RequestedWeightKg);
+        Assert.Equal(1500000,Assert.Single(normalized.Lots).ExpectedPricePer100Kg);
+        Assert.Throws<BadRequestException>(()=>DistributorOrderService.ValidateCreate(Valid() with{AcceptedPolicyVersion=null},Today));
     }
 
     [Fact]
@@ -71,7 +73,7 @@ public sealed class DistributorOrderValidationTests
     {
         var request = Valid() with
         {
-            Lots = Enumerable.Range(1, 20).Select(id => new SelectedLot(id, 1, 1)).ToList(),
+            Lots = Enumerable.Range(1, 20).Select(id => new SelectedLot(id, 0, 100){RequestedWeightKg=100,ExpectedPricePer100Kg=1}).ToList(),
             DeliveryAddress = new string('a', 500), ContactPhone = new string('1', 30), Note = new string('n', 1000)
         };
         Assert.Equal(20, DistributorOrderService.ValidateCreate(request, Today).Lots.Count);

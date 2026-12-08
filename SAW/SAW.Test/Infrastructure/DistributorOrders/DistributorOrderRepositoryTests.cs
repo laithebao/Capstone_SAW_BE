@@ -23,21 +23,21 @@ public sealed class DistributorOrderRepositoryTests
             CropType = new CropType { CropCode = "MANGO", CropName = "Mango", CategoryName = "Fruit", IsActive = true },
             Supplier = new Supplier { SupplierCode = "S1", SupplierName = "Supplier", TaxCode = "1234567890", ContactPerson = "Contact", Address = "Private address" },
             GrowingArea = new GrowingArea { AreaName = "Area", Region = "South", Province = "Province", District = "District", Ward = "Ward" },
-            Inventories = [new Inventory { QuantityOnHand = 60, WarehouseLocation = new WarehouseLocation { LocationCode = "L1", ZoneName = "Zone" } },
-                new Inventory { QuantityOnHand = 40, WarehouseLocation = new WarehouseLocation { LocationCode = "L2", ZoneName = "Zone" } }] };
+            Inventories = [new Inventory { QuantityOnHand = 60, AvailableQuantity = 60, WarehouseLocation = new WarehouseLocation { LocationCode = "L1", ZoneName = "Zone" } },
+                new Inventory { QuantityOnHand = 40, AvailableQuantity = 40, WarehouseLocation = new WarehouseLocation { LocationCode = "L2", ZoneName = "Zone" } }] };
         db.Add(batch); await db.SaveChangesAsync();
-        db.Add(new BatchSaleOffer { ProductBatch = batch, WholeLotPrice = 1000000, IsPublished = true });
+        db.Add(new BatchSaleOffer { ProductBatch = batch, WholeLotPrice = 1700000, PricingMode = WeightPurchasePolicy.Version, PricePer100Kg = 1000000, IsPublished = true });
         db.Add(new QcInspection { ProductBatch = batch, InspectionCode = "QC1", InspectionStatus = "COMPLETED", QcResult = "PASS", QualityGrade = "A",
             StartedAt = DateTime.UtcNow.AddDays(-2), CompletedAt = DateTime.UtcNow.AddDays(-1) });
         await db.SaveChangesAsync(); return batch;
     }
 
     [Fact]
-    public async Task PublicCatalogUsesVerifiedWholeLotWeightAndDoesNotExposeSupplierContactData()
+    public async Task PublicCatalogUsesCurrentAvailableKgAndExplicitRateWithoutExposingSupplierContactData()
     {
         await using var db = Database(); await SeedAsync(db);
         var result = await Repository(db).PublicCatalogAsync(new DistributorQuery(Search: "Mango"), default);
-        var lot = Assert.Single(result.Items); Assert.Equal(100, lot.WeightKg); Assert.Equal(1000000, lot.WholeLotPrice); Assert.Equal(1, result.TotalCount);
+        var lot = Assert.Single(result.Items); Assert.Equal(100, lot.WeightKg); Assert.Equal(1000000, lot.PricePer100Kg); Assert.Equal(0,lot.WholeLotPrice); Assert.Equal(1, result.TotalCount);
         var json = System.Text.Json.JsonSerializer.Serialize(lot);
         Assert.DoesNotContain("Private address", json); Assert.DoesNotContain("1234567890", json);
         Assert.Empty((await Repository(db).PublicCatalogAsync(new DistributorQuery(Search: "does-not-exist"), default)).Items);
@@ -88,21 +88,25 @@ public sealed class DistributorOrderRepositoryTests
         switch (condition)
         {
             case "unpublished": offer.IsPublished = false; break;
-            case "zero-price": offer.WholeLotPrice = 0; break;
+            case "zero-price": offer.PricePer100Kg = 0; break;
             case "inactive-crop": batch.CropType.IsActive = false; break;
             case "expired": batch.ExpiryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(-1); break;
             case "unverified": batch.VerifiedWeightInKg = null; break;
-            case "reserved": stock.ReservedQuantity = 1; break;
+            case "reserved": stock.ReservedQuantity = 1; stock.AvailableQuantity--; break;
             case "wrong-unit": stock.Unit = "box"; break;
             case "inactive-location": stock.WarehouseLocation.LocationStatus = "INACTIVE"; break;
-            case "stock-mismatch": stock.QuantityOnHand--; break;
+            case "stock-mismatch": stock.QuantityOnHand--; stock.AvailableQuantity--; break;
             case "pending-qc": batch.BatchStatus = "PENDING_QC"; break;
             case "qc-failed": qc.QcResult = "FAIL"; break;
             case "qc-grade-mismatch": qc.QualityGrade = "B"; break;
             case "newer-draft-qc": db.Add(new QcInspection { ProductBatch = batch, InspectionCode = "QC2", InspectionStatus = "DRAFT", StartedAt = DateTime.UtcNow }); break;
         }
-        await db.SaveChangesAsync(); Assert.Empty((await Repository(db).PublicCatalogAsync(new DistributorQuery(), default)).Items);
-        Assert.Empty((await Repository(db).CatalogAsync(1, new DistributorQuery(), default)).Items);
+        await db.SaveChangesAsync();
+        var publicRows = (await Repository(db).PublicCatalogAsync(new DistributorQuery(), default)).Items;
+        var privateRows = (await Repository(db).CatalogAsync(1, new DistributorQuery(), default)).Items;
+        if (condition is "reserved" or "stock-mismatch") {
+            Assert.Equal(99,Assert.Single(publicRows).WeightKg);Assert.Equal(99,Assert.Single(privateRows).WeightKg);
+        } else { Assert.Empty(publicRows); Assert.Empty(privateRows); }
     }
 
     [Theory]

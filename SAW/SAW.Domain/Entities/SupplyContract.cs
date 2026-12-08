@@ -2,6 +2,10 @@ namespace SAW.Domain.Entities;
 
 public class SupplyContract
 {
+    public string ContractMode { get; set; } = "LEGACY_PERIODIC";
+    public string? ProcurementTermsJson { get; set; }
+    public DateOnly? ExpectedHarvestDate { get; set; }
+    public DateOnly? ExpectedDeliveryDate { get; set; }
     public long SupplyContractId { get; set; }
     public string ContractCode { get; set; } = default!;
     public int WarehouseManagerAccountId { get; set; }

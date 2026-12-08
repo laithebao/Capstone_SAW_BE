@@ -83,8 +83,10 @@ public sealed class AiToolExecutor(AppDbContext db, ILogger<AiToolExecutor> logg
                 origin = lot.Origin,
                 qualityGrade = lot.QualityGrade,
                 expiryDate = lot.ExpiryDate,
-                weightKg = lot.WeightKg,
-                wholeLotPrice = lot.WholeLotPrice
+                availableWeightKg = lot.WeightKg,
+                pricePer100Kg = lot.PricePer100Kg,
+                pricingMode = lot.PricingMode,
+                quantityRule = "Chọn bội số 100 kg hoặc MAX toàn bộ tồn khả dụng, kể cả phần lẻ. Giữ hàng khi gửi đơn; không tự tạo đơn thay khách."
             })
         });
     }

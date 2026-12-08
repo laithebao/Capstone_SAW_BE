@@ -162,6 +162,9 @@ public sealed class GoodsReceiptRepository(DbContextOptions<AppDbContext> option
         var batch = await db.ProductBatches.FromSqlInterpolated($"SELECT * FROM PRODUCT_BATCH WITH (UPDLOCK, HOLDLOCK) WHERE ProductBatchID={batchId}")
             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy lô hàng.");
         GoodsReceiptRules.EnsureEligible(batch, latest);
+        // Delivery quantity/evidence approval is checked before entering QC.
+        // Once accepted, storage depends on the QC result and verified receiving data;
+        // a later crop report must not reopen the delivery-acceptance decision.
         return batch;
     }
 

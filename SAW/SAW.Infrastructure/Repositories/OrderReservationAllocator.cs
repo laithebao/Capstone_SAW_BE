@@ -21,14 +21,14 @@ public sealed class OrderReservationAllocator(DbContextOptions<AppDbContext> opt
                 if (await BatchHandlingEligibility.OrderHeldAsync(db, orderId, ct)) return false;
                 if (order.OrderStatus is "RESERVED" or "PARTIALLY_PICKED" or "PICKED")
                 {
-                    var allocated = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId)
+                    var allocated = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId && !l.IsCancelled)
                         .Select(l => new { l.ApprovedWeightKg, Reserved = l.InventoryReservations.Where(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0,
                             Picked = l.InventoryReservations.Where(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.PickedQuantity) ?? 0 }).ToListAsync(ct);
                     return allocated.Count > 0 && allocated.All(l => l.ApprovedWeightKg > 0 && l.Reserved == l.ApprovedWeightKg
                         && (order.OrderStatus != "PICKED" || l.Picked == l.Reserved));
                 }
                 if (order.OrderStatus != "APPROVED" || order.ApprovedAt is null || order.ApprovedByAccountId is null) return false;
-                var lines = await db.OrderDetails.Where(l => l.PurchaseOrderId == orderId).OrderBy(l => l.OrderDetailId).ToListAsync(ct);
+                var lines = await db.OrderDetails.Where(l => l.PurchaseOrderId == orderId && !l.IsCancelled).OrderBy(l => l.OrderDetailId).ToListAsync(ct);
                 if (lines.Count == 0 || lines.Any(l => l.RequestedProductBatchId is null || !PickingRules.Amount(l.ApprovedWeightKg))) return false;
                 var stock = new Dictionary<long, List<Inventory>>();
                 // Same selected whole lots as the manager-approved order, no substitution or new sales policy.
@@ -48,10 +48,10 @@ public sealed class OrderReservationAllocator(DbContextOptions<AppDbContext> opt
                     }
                     stock.Add(batchId, inventory);
                 }
-                var existing = await db.InventoryReservations.Where(r => r.OrderDetail.PurchaseOrderId == orderId).ToListAsync(ct);
+                var existing = await db.InventoryReservations.Where(r => r.OrderDetail.PurchaseOrderId == orderId && !r.OrderDetail.IsCancelled).ToListAsync(ct);
                 // An inconsistent legacy allocation must be reviewed rather than silently replaced.
                 if (existing.Any(r => !PickingRules.ActiveReservations.Contains(r.ReservationStatus) || r.ReleasedAt != null)) return false;
-                var remaining = stock.Values.SelectMany(x => x).ToDictionary(i => i.InventoryId, i => i.QuantityOnHand - i.ReservedQuantity);
+                var remaining = stock.Values.SelectMany(x => x).ToDictionary(i => i.InventoryId, i => i.QuantityOnHand - i.ReservedQuantity - i.QuarantinedQuantity);
                 var planned = new List<InventoryReservation>();
                 var increases = new Dictionary<InventoryReservation, decimal>();
                 foreach (var line in lines)
@@ -80,7 +80,7 @@ public sealed class OrderReservationAllocator(DbContextOptions<AppDbContext> opt
                 db.InventoryReservations.AddRange(planned);
                 await db.SaveChangesAsync(ct);
                 // TR_INVENTORY_RESERVATION_SYNC owns Inventory.ReservedQuantity and line kg counters.
-                var totals = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId)
+                var totals = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId && !l.IsCancelled)
                     .Select(l => new { l.ApprovedWeightKg, l.ReservedWeightKg }).ToListAsync(ct);
                 if (totals.Any(l => l.ReservedWeightKg != l.ApprovedWeightKg))
                     throw new ConflictException("Đồng bộ giữ hàng chưa sẵn sàng; đơn vẫn chờ phân bổ.");

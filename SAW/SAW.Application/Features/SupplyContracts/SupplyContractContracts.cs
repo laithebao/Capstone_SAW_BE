@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SAW.Application.Features.SupplyContracts;
 
 public static class SupplyContractCancellationPolicy
@@ -29,6 +31,7 @@ public sealed record SupplyContractSummary(
     DateTime CreatedAt,
     bool IsEffective)
 {
+    public string ContractMode { get; init; } = "LEGACY_PERIODIC";
     public string UnitPriceExact => UnitPriceVndPerKg.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
@@ -64,6 +67,13 @@ public sealed record SupplyContractDetail(
     bool HasOverdueDelivery,
     DateOnly? OverdueDeliveryDueDate)
 {
+    public string ContractMode { get; init; } = "LEGACY_PERIODIC";
+    public ProcurementTerms? Procurement { get; init; }
+    public IReadOnlyList<ContractConfirmationInfo> Confirmations { get; init; } = [];
+    public decimal ReceivedQuantityKg { get; init; }
+    public decimal WaivedQuantityKg { get; init; }
+    public decimal? ApprovedDeliveryQuantityKg { get; init; }
+    public bool SupplyObligationComplete { get; init; }
     public string? DocumentContent { get; init; }
     public string? DocumentHash { get; init; }
     public DateTime? DocumentSentAt { get; init; }
@@ -103,6 +113,13 @@ public sealed record SupplyContractBatchOption(
     public decimal DeliveredQuantityKg { get; init; }
     public decimal PendingQuantityKg { get; init; }
     public decimal OutstandingQuantityKg { get; init; }
+    public string ContractMode { get; init; } = "LEGACY_PERIODIC";
+    public decimal WaivedQuantityKg { get; init; }
+    public decimal? ApprovedDeliveryQuantityKg { get; init; }
+    public decimal QuantityTolerancePercent { get; init; } = 10m;
+    public DateOnly? ExpectedDeliveryDate { get; init; }
+    public bool CanDeclare { get; init; } = true;
+    public string? DeclarationLockReason { get; init; }
 }
 
 public sealed record CreateSupplyContractRequest(
@@ -113,7 +130,10 @@ public sealed record CreateSupplyContractRequest(
     decimal UnitPriceVndPerKg,
     DateOnly StartDate,
     DateOnly EndDate,
-    string? Terms);
+    string? Terms)
+{
+    public ProcurementTerms? Procurement { get; init; }
+}
 
 public sealed record UpdateSupplyContractRequest(
     decimal DeliveryQuantityKg,
@@ -121,7 +141,19 @@ public sealed record UpdateSupplyContractRequest(
     decimal UnitPriceVndPerKg,
     DateOnly StartDate,
     DateOnly EndDate,
-    string? Terms);
+    string? Terms)
+{
+    public ProcurementTerms? Procurement { get; init; }
+}
+
+public sealed record ContractConfirmationInfo(string PartyType, string ConfirmerName,
+    string RepresentativeCapacity, string AuthorityBasis, string Email, string Method, string ContentHash,
+    int Revision, DateTime ConfirmedAt);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ContractOtpSendRequest(bool Consent, string ContentHash);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ContractOtpVerifyRequest(Guid ChallengeId, string Code, bool Consent, string ContentHash);
+public sealed record ContractOtpReceipt(Guid ChallengeId, string MaskedEmail, DateTime ExpiresAt, DateTime ResendAfter);
 
 public sealed record RejectSupplyContractRequest(string Reason);
 public sealed record SupplyContractReasonRequest(string Reason);

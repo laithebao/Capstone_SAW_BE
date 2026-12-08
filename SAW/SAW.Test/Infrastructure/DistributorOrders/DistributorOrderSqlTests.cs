@@ -10,6 +10,8 @@ using Microsoft.IdentityModel.Tokens;
 using SAW.Application.Exceptions;
 using SAW.Application.Features.DistributorOrders;
 using SAW.Application.Features.WarehouseInventory;
+using SAW.Application.Features.Picking;
+using SAW.Application.Features.GoodsIssues;
 using SAW.Domain.Entities;
 using SAW.Infrastructure.Repositories;
 using SAW.Infrastructure.Persistence;
@@ -50,9 +52,9 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         var roleId = role.RoleId;
         var key = Guid.NewGuid().ToString("N");
         var account = new Account { RoleId = roleId, Username = key, Email = key + "@test.invalid", FullName = "Distributor test",
-            PasswordHash = "test-only", AccountStatus = "ACTIVE" };
+            PasswordHash = "test-only", AccountStatus = "ACTIVE", PhoneNumber = "0919999999" };
         db.Distributors.Add(new Distributor { Account = account, DistributorCode = "D-" + key[..20], DistributorName = "Test",
-            TaxCode = key[..20], ProfileStatus = "ACTIVE" });
+            TaxCode = key[..20], ProfileStatus = "ACTIVE", PhoneNumber = "0901234567" });
         await db.SaveChangesAsync();
         return account.AccountId;
     }
@@ -68,14 +70,14 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         db.QcInspections.Add(qc);
         var location = new WarehouseLocation { LocationCode = Guid.NewGuid().ToString("N")[..20], ZoneName = "Test storage", LocationStatus = "ACTIVE" };
         db.Inventories.Add(new Inventory { ProductBatchId = batch.ProductBatchId, WarehouseLocation = location, QuantityOnHand = 100, Unit = "kg" });
-        db.BatchSaleOffers.Add(new BatchSaleOffer { ProductBatchId = batch.ProductBatchId, WholeLotPrice = price, IsPublished = true, UpdatedAt = DateTime.UtcNow });
+        db.BatchSaleOffers.Add(new BatchSaleOffer { ProductBatchId = batch.ProductBatchId, WholeLotPrice = price+123m, PricePer100Kg=price, PricingMode=WeightPurchasePolicy.Version, IsPublished = true, UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
-        return new(batch.ProductBatchId, batch.BatchCode, batch.ProductName, "", "", "", "A", batch.HarvestDate, null, 100, price);
+        return new(batch.ProductBatchId, batch.BatchCode, batch.ProductName, "", "", "", "A", batch.HarvestDate, null, 100, 0){PricePer100Kg=price,PricingMode=WeightPurchasePolicy.Version};
     }
 
     private static CreateDistributorOrderRequest Request(params CatalogLot[] lots) => new(Guid.NewGuid(),
-        lots.Select(l => new SelectedLot(l.BatchId, l.WholeLotPrice, l.WeightKg)).ToList(),
-        "Đà Nẵng", "0901234567", DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1), null);
+        lots.Select(l => new SelectedLot(l.BatchId, 0, l.WeightKg){RequestedWeightKg=l.WeightKg,ExpectedPricePer100Kg=l.PricePer100Kg}).ToList(),
+        "Đà Nẵng", "0901234567", DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddDays(1), null){AcceptedPolicyVersion=WeightPurchasePolicy.Version};
 
     [ReceivingSqlFact]
     public async Task UploadedBatchImageIsConsistentAcrossPublicDistributorAndDetailWithoutExposingOtherEvidence()
@@ -153,7 +155,7 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
     }
 
     [ReceivingSqlFact]
-    public async Task WholeLotOrder_PriceSnapshots_Idempotency_AndNoStockReservation()
+    public async Task WeightOrder_AgreedPriceSnapshots_Idempotency_AndPendingStockReservation()
     {
         var buyer = await BuyerAsync(); var lot = await LotAsync(); var other = await LotAsync(2000000m);
         var request = Request(lot, other); var repo = Repository();
@@ -163,9 +165,9 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         Assert.Equal(2, order.Lines.Count); Assert.True(order.CanCancel); Assert.False(order.CanConfirmReceipt);
         await using var db = fixture.Context();
         var lines = await db.OrderDetails.Where(l => l.PurchaseOrderId == order.Id).ToListAsync();
-        Assert.All(lines, l => { Assert.Equal(1m, l.RequestedQuantity); Assert.Equal("Lô", l.Unit); Assert.Equal(100m, l.RequestedWeightKg); });
-        Assert.False(await db.InventoryReservations.AnyAsync(r => r.OrderDetail.PurchaseOrderId == order.Id));
-        var offer = await db.BatchSaleOffers.FindAsync(lot.BatchId); offer!.WholeLotPrice += 10;
+        Assert.All(lines, l => { Assert.Equal(100m, l.RequestedQuantity); Assert.Equal("kg", l.Unit); Assert.Equal(100m, l.RequestedWeightKg);Assert.Equal(100m,l.OriginalAgreedWeightKg);Assert.Equal(0,l.ApprovedWeightKg); });
+        Assert.Equal(200,await db.InventoryReservations.Where(r => r.OrderDetail.PurchaseOrderId == order.Id).SumAsync(r=>r.ReservedQuantity));
+        var offer = await db.BatchSaleOffers.FindAsync(lot.BatchId); offer!.PricePer100Kg += 10;
         await db.SaveChangesAsync();
         Assert.Equal(1500000m, (await repo.GetAsync(buyer, order.Id, default)).Lines.First().WholeLotPrice);
         await Assert.ThrowsAsync<ConflictException>(() => repo.CreateAsync(buyer, Request(lot), default));
@@ -221,7 +223,7 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
     {
         var buyer = await BuyerAsync(); var stranger = await BuyerAsync(); var lot = await LotAsync(); var repo = Repository();
         var detail = await repo.LotAsync(buyer, lot.BatchId, default);
-        Assert.True(detail.CanPurchase); Assert.Equal(100m, detail.WeightKg); Assert.Equal(1500000m, detail.WholeLotPrice);
+        Assert.True(detail.CanPurchase); Assert.Equal(100m, detail.WeightKg); Assert.Equal(1500000m, detail.PricePer100Kg); Assert.Null(detail.WholeLotPrice);
         await repo.CreateAsync(buyer, Request(lot), default);
         await using (var db = fixture.Context())
         {
@@ -286,7 +288,8 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         }
         var page = await Repository().CatalogAsync(buyer, new(PageSize: 50), default);
         Assert.Contains(page.Items, l => l.BatchId == lots[5].BatchId);
-        Assert.All(lots.Take(5), l => Assert.DoesNotContain(page.Items, row => row.BatchId == l.BatchId));
+        Assert.Equal(50,Assert.Single(page.Items,l=>l.BatchId==lots[3].BatchId).WeightKg);
+        Assert.All(lots.Take(5).Where((_,index)=>index!=3), l => Assert.DoesNotContain(page.Items, row => row.BatchId == l.BatchId));
         foreach (var lot in lots.Take(5)) await Assert.ThrowsAsync<ConflictException>(() => Repository().CreateAsync(buyer, Request(lot), default));
     }
 
@@ -349,29 +352,29 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
             var candidate = Assert.Single((await warehouse.GetSaleOffersAsync(lot.BatchCode, 1, 20, default)).Items);
             Assert.True(candidate.CanPublish);
             var published = await warehouse.UpdateSaleOfferAsync(lot.BatchId,
-                new WarehouseSaleOfferUpdateRequest(1_750_000m, true), default);
+                new WarehouseSaleOfferUpdateRequest(0m, true, candidate.PublicationSnapshot){PricePer100Kg=1_750_000m}, default);
             Assert.True(published.IsPublished);
             var firstNote = Assert.Single(await warehouseDb.Notifications.Where(n => n.AccountId == manager.AccountId
                 && n.NotificationType == "SALE_PRICE_UPDATED" && n.RelatedEntityId == lot.BatchId.ToString()).ToListAsync());
             Assert.False(firstNote.IsRead); Assert.Equal("SALE_OFFER", firstNote.RelatedEntityType);
             Assert.Contains("1.750.000 đ", firstNote.Message);
             var changed = await warehouse.UpdateSaleOfferAsync(lot.BatchId,
-                new WarehouseSaleOfferUpdateRequest(2_000_000m, true, published.PublicationSnapshot), default);
+                new WarehouseSaleOfferUpdateRequest(0m, true, published.PublicationSnapshot){PricePer100Kg=2_000_000m}, default);
             Assert.Equal(2, await warehouseDb.Notifications.CountAsync(n => n.AccountId == manager.AccountId
                 && n.NotificationType == "SALE_PRICE_UPDATED" && n.RelatedEntityId == lot.BatchId.ToString()));
             var noteCount = await warehouseDb.Notifications.CountAsync();
             await warehouse.UpdateSaleOfferAsync(lot.BatchId,
-                new WarehouseSaleOfferUpdateRequest(2_000_000m, true, changed.PublicationSnapshot), default);
+                new WarehouseSaleOfferUpdateRequest(0m, true, changed.PublicationSnapshot){PricePer100Kg=2_000_000m}, default);
             Assert.Equal(noteCount, await warehouseDb.Notifications.CountAsync());
             await Assert.ThrowsAsync<ConflictException>(() => warehouse.UpdateSaleOfferAsync(lot.BatchId,
-                new WarehouseSaleOfferUpdateRequest(3_000_000m, true, "stale snapshot"), default));
+                new WarehouseSaleOfferUpdateRequest(0m, true, "stale snapshot"){PricePer100Kg=3_000_000m}, default));
             Assert.Equal(noteCount, await warehouseDb.Notifications.CountAsync());
             Assert.False(await warehouseDb.Notifications.AnyAsync(n => n.AccountId == buyer && n.NotificationType == "SALE_PRICE_UPDATED"));
         }
 
         var catalog = await Repository().CatalogAsync(buyer, new(PageSize: 50), default);
         var visible = Assert.Single(catalog.Items, row => row.BatchId == lot.BatchId);
-        Assert.Equal(2_000_000m, visible.WholeLotPrice);
+        Assert.Equal(2_000_000m, visible.PricePer100Kg);Assert.Equal(0m,visible.WholeLotPrice);
     }
 
     [ReceivingSqlFact]
@@ -409,26 +412,20 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         var buyer = await BuyerAsync(); var lot = await LotAsync(); var repo = Repository();
         var order = await repo.CreateAsync(buyer, Request(lot), default);
         await Assert.ThrowsAsync<ConflictException>(() => repo.ConfirmReceiptAsync(buyer, order.Id, default));
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(fixture.ConnectionString,s=>s.EnableRetryOnFailure()).Options;
+        var accessor = new HttpContextAccessor();
         await using (var db = fixture.Context())
         {
-            var entity = await db.PurchaseOrders.Include(o => o.OrderDetails).SingleAsync(o => o.PurchaseOrderId == order.Id);
-            entity.OrderStatus = "DISPATCHED";
-            var line = entity.OrderDetails.Single(); line.ApprovedQuantity = 1; line.ApprovedWeightKg = 100;
-            var stock = await db.Inventories.SingleAsync(i => i.ProductBatchId == lot.BatchId);
-            var reservation = new InventoryReservation { OrderDetailId = line.OrderDetailId, InventoryId = stock.InventoryId,
-                ReservedQuantity = 100, PickedQuantity = 100, ReservationStatus = "ISSUED", ReservedAt = DateTime.UtcNow };
-            var issue = new GoodsIssue { IssueCode = Guid.NewGuid().ToString("N"), PurchaseOrderId = order.Id,
-                OperationAccountId = fixture.ActorId, IssueStatus = "DRAFT", IssuedAt = DateTime.UtcNow };
-            db.GoodsIssueDetails.Add(new GoodsIssueDetail { GoodsIssue = issue, OrderDetailId = line.OrderDetailId,
-                InventoryReservation = reservation, InventoryId = stock.InventoryId, IssuedQuantity = 1, Unit = "Lô", WeightInKg = 100 });
-            await db.SaveChangesAsync();
+            var role=await db.Roles.SingleOrDefaultAsync(r=>r.RoleCode=="WAREHOUSE_MANAGER")??new Role{RoleCode="WAREHOUSE_MANAGER",RoleName="Isolated manager",IsActive=true};
+            var key=Guid.NewGuid().ToString("N");var manager=new Account{Role=role,Username=key,Email=key+"@test.invalid",FullName="Isolated manager",PasswordHash="test-only",AccountStatus="ACTIVE"};db.Accounts.Add(manager);await db.SaveChangesAsync();
+            await new WarehouseInventoryRepository(db,new OrderReservationAllocator(options,accessor)).ApproveDistributorOrderAsync(manager.AccountId,order.Id,default);
         }
+        var picking=new PickingRepository(options,accessor);var line=Assert.Single((await picking.GetAsync(order.Id,default)).Lines);var reservation=Assert.Single(line.Reservations);
+        await picking.ConfirmAsync(order.Id,new(Guid.NewGuid(),reservation.Id,line.Id,reservation.InventoryId,lot.BatchId,100,0,"Receipt regression"),fixture.ActorId,default);
+        var issues=new GoodsIssueService(new GoodsIssueRepository(options,accessor));
+        var draft=await issues.CreateAsync(new(Guid.NewGuid(),order.Id,DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)),null,null,[new(reservation.Id,100)]),fixture.ActorId,default);
         await Assert.ThrowsAsync<ConflictException>(() => repo.ConfirmReceiptAsync(buyer, order.Id, default));
-        await using (var db = fixture.Context())
-        {
-            var issue = await db.GoodsIssues.SingleAsync(i => i.PurchaseOrderId == order.Id); issue.IssueStatus = "COMMITTED"; issue.CommittedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
-        }
+        await issues.ConfirmAsync(draft.Summary.Id,new(Guid.NewGuid(),draft.Snapshot),fixture.ActorId,default);
         var received = await repo.ConfirmReceiptAsync(buyer, order.Id, default);
         Assert.Equal("DELIVERED", received.Status); Assert.NotNull(received.ReceivedAt); Assert.False(received.CanConfirmReceipt);
         await repo.ConfirmReceiptAsync(buyer, order.Id, default);

@@ -129,7 +129,7 @@ public sealed class MafOpenAIIntegrationTests
         var repository = new Mock<IDistributorOrderRepository>(MockBehavior.Strict);
         var query = new DistributorQuery(Search: "xoài");
         var lot = new CatalogLot(42, "XOAI-01", "Xoài cát", "Xoài", "Nhà cung cấp", "Đồng Tháp", "A",
-            new DateOnly(2026, 11, 1), null, 100m, 1_500_000m);
+            new DateOnly(2026, 11, 1), null, 100m, 0m) { PricePer100Kg = 1_500_000m, PricingMode = WeightPurchasePolicy.Version };
         repository.Setup(r => r.CatalogAsync(accountId, query, It.IsAny<CancellationToken>(), CatalogSort.PriceDescending))
             .ReturnsAsync(new DistributorPage<CatalogLot>([lot], 1, 1, 10));
 
@@ -154,7 +154,10 @@ public sealed class MafOpenAIIntegrationTests
         data["currency"]!.GetValue<string>().Should().Be("VND");
         var item = data["items"]!.AsArray().Should().ContainSingle().Subject!;
         item["batchCode"]!.GetValue<string>().Should().Be("XOAI-01");
-        item["wholeLotPrice"]!.GetValue<decimal>().Should().Be(1_500_000m);
+        item["pricePer100Kg"]!.GetValue<decimal>().Should().Be(1_500_000m);
+        item["availableWeightKg"]!.GetValue<decimal>().Should().Be(100m);
+        item["quantityRule"]!.GetValue<string>().Should().Contain("MAX");
+        item["wholeLotPrice"].Should().BeNull();
     }
 
     [Fact]

@@ -14,7 +14,7 @@ public sealed class WarehouseInventoryService(IWarehouseInventoryRepository repo
         repository.GetSaleOffersAsync(search, page, pageSize, ct);
     public Task<WarehouseSaleOfferItem> UpdateSaleOfferAsync(long batchId, WarehouseSaleOfferUpdateRequest request, CancellationToken ct)
     {
-        if (request.WholeLotPrice <= 0)
+        if (request.PricePer100Kg is null or <= 0 or > 9999999999999999.99m || decimal.Round(request.PricePer100Kg.Value, 2) != request.PricePer100Kg.Value)
             throw new SAW.Application.Exceptions.ConflictException("Giá bán nguyên lô phải lớn hơn 0.");
         return repository.UpdateSaleOfferAsync(batchId, request, ct);
     }

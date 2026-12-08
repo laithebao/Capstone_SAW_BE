@@ -10,6 +10,7 @@ public static class SupplyContractQuotaPeriod
     {
         if (deliveryDate < contractStart || deliveryDate > contractEnd)
             throw new ArgumentOutOfRangeException(nameof(deliveryDate));
+        if (deliveryPeriod == "ONCE") return (contractStart, contractEnd);
 
         DateOnly periodStart;
         DateOnly periodEnd;
