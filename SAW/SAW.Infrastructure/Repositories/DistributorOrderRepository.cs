@@ -245,7 +245,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             order.OrderCode = await NextOrderCodeAsync(db, DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime), ct);
             db.PurchaseOrders.Add(order);
             await db.SaveChangesAsync(ct);
-            await EnsureHistoryAsync(db, order.PurchaseOrderId, null, "PENDING", accountId, "Đặt mua theo kg, giữ hàng chờ duyệt. Chính sách WEIGHT_V2: hao hụt từng dòng từ 50% hủy toàn bộ đơn chưa xuất; dưới 50% cần khách xác nhận đề xuất cùng đơn giá.", ct);
+            await EnsureHistoryAsync(db, order.PurchaseOrderId, null, "PENDING", accountId, "Đặt mua theo kg, giữ hàng chờ duyệt. Dòng hàng hao hụt từ 50% sẽ bị hủy riêng; hao hụt trên 0% và dưới 50% sẽ được đề xuất điều chỉnh khối lượng và thành tiền, giữ nguyên đơn giá. Khách hàng xác nhận các dòng hàng còn lại. Đơn hàng tự động bị hủy nếu không còn dòng hàng hợp lệ.", ct);
             return order.PurchaseOrderId;
         }, ct);
         return await GetAsync(accountId, id, ct);
