@@ -7,20 +7,22 @@ namespace SAW.Infrastructure.Repositories;
 internal static class BatchHandlingEligibility
 {
     internal static IQueryable<long> PendingDisposalBatches(AppDbContext db) => db.StockAdjustments
-        .Where(a => a.RequestKind == "DISPOSAL" && a.AdjustmentStatus == "PENDING").Select(a => a.Inventory.ProductBatchId);
+        .Where(a => a.ScopeType == "BATCH" && a.RequestKind == "DISPOSAL" && a.AdjustmentStatus == "PENDING").Select(a => a.Inventory.ProductBatchId);
     internal static async Task<string?> DisposalReasonAsync(AppDbContext db, long batchId, CancellationToken ct) =>
         await PendingDisposalBatches(db).ContainsAsync(batchId, ct) ? StockAdjustmentRules.DisposalLockReason : null;
 
     internal static IQueryable<long> PendingHandlingBatches(AppDbContext db) => db.StockAdjustments
-        .Where(a => a.AdjustmentStatus == "PENDING" || a.Resolution != null
-            && a.Resolution.State != "RESOLVED" && a.Resolution.State != "CLEARED" && a.Resolution.State != "REPLACED")
+        .Where(a => a.ScopeType == "BATCH" && (a.AdjustmentStatus == "PENDING" || a.Resolution != null
+            && a.Resolution.State != "RESOLVED" && a.Resolution.State != "CLEARED" && a.Resolution.State != "REPLACED"))
         .Select(a => a.Inventory.ProductBatchId);
     internal static IQueryable<long> HeldOrders(AppDbContext db) => db.PurchaseOrders.Where(o =>
-        db.WeightOrderAmendments.Any(m => m.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && m.State == "PENDING_CUSTOMER")
+        o.AdjustmentVersion != o.ConfirmedAdjustmentVersion
+        || db.StockAdjustments.Any(a => a.ScopeType == "ORDER" && a.ScopeOrderDetailId != null && db.OrderDetails.Any(l => l.OrderDetailId == a.ScopeOrderDetailId && l.PurchaseOrderId == o.PurchaseOrderId && !l.IsCancelled) && (a.AdjustmentStatus == "PENDING" || a.AdjustmentStatus == "REJECTED" && !db.StockAdjustments.Any(next => next.ScopeType == "ORDER" && next.FollowUpOfAdjustmentId == a.StockAdjustmentId)))
+        || db.WeightOrderAmendments.Any(m => m.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && m.State == "PENDING_CUSTOMER")
         || db.StockAdjustmentResolutions.Any(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED")
-        || o.OrderDetails.Any(l => l.RequestedProductBatchId != null && PendingHandlingBatches(db).Contains(l.RequestedProductBatchId.Value)
+        || o.OrderDetails.Any(l => !l.IsCancelled && (l.RequestedProductBatchId != null && PendingHandlingBatches(db).Contains(l.RequestedProductBatchId.Value)
             || l.InventoryReservations.Any(r => r.ReleasedAt == null && (r.ReservationStatus == "RESERVED" || r.ReservationStatus == "PARTIALLY_PICKED" || r.ReservationStatus == "PICKED")
-                && PendingHandlingBatches(db).Contains(r.Inventory.ProductBatchId))))
+                && PendingHandlingBatches(db).Contains(r.Inventory.ProductBatchId)))))
         .Select(o => o.PurchaseOrderId);
     internal static Task<bool> OrderHeldAsync(AppDbContext db, long orderId, CancellationToken ct) => HeldOrders(db).ContainsAsync(orderId, ct);
     internal static async Task<string?> HandlingReasonAsync(AppDbContext db, long batchId, CancellationToken ct)

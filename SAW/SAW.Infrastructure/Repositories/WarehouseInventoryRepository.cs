@@ -96,7 +96,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
             .ThenByDescending(x => x.QcInspectionId)
             .Select(x => new { x.InspectionStatus, x.QcResult, x.QualityGrade, x.StartedAt, x.CompletedAt })
             .FirstOrDefaultAsync(ct);
-        var saleOrder = await db.OrderDetails.AsNoTracking()
+        var saleOrder = await db.OrderDetails.Where(activeLine => !activeLine.IsCancelled).AsNoTracking()
             .Where(line =>
             line.RequestedProductBatchId == batchId
             && line.PurchaseOrder.PurchasingPolicy == "LEGACY_WHOLE_LOT"
@@ -165,7 +165,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
     public async Task<WarehouseDistributorOrderPage> GetDistributorOrdersAsync(string? status, int page, int pageSize, CancellationToken ct, string? search = null)
     {
         page = Math.Clamp(page, 1, 1000); pageSize = Math.Clamp(pageSize, 1, 100);
-        var query = db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).AsQueryable();
+        var query = db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.CropType).AsQueryable();
         var normalizedStatus = status?.Trim().ToUpperInvariant();
         if (normalizedStatus == "HISTORY") query = query.Where(o => o.OrderStatus != "PENDING");
         else if (!string.IsNullOrEmpty(normalizedStatus)) query = query.Where(o => o.OrderStatus == normalizedStatus);
@@ -181,7 +181,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         {
             var detail = await ToOrderDetail(order, ct);
             items.Add(new WarehouseDistributorOrderSummary(order.PurchaseOrderId, order.OrderCode, order.OrderStatus,
-                order.Distributor.DistributorName, order.OrderDetails.Count, order.TotalAmount, order.CreatedAt,
+                order.Distributor.DistributorName, order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Count(), order.TotalAmount, order.CreatedAt,
                 detail.StockAvailable));
         }
         return new(items, total, page, pageSize);
@@ -189,7 +189,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
 
     public async Task<WarehouseDistributorOrderDetail> GetDistributorOrderAsync(long id, CancellationToken ct)
     {
-        var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).ThenInclude(d => d.Account).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).Include(o => o.OrderDetails).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
+        var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor).ThenInclude(d => d.Account).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.CropType).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
             ?? throw new NotFoundException("Không tìm thấy đơn nhà phân phối.");
         var history = await db.OrderStatusHistories.AsNoTracking().Where(h => h.PurchaseOrderId == id)
             .OrderBy(h => h.ChangedAt).ThenBy(h => h.OrderStatusHistoryId)
@@ -218,7 +218,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         try
         {
         await db.Database.ExecuteSqlRawAsync("SELECT COUNT_BIG(*) FROM INVENTORY WITH (TABLOCKX,HOLDLOCK)", ct);
-        var order = await db.PurchaseOrders.Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).Include(o => o.OrderDetails).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
+        var order = await db.PurchaseOrders.Include(o => o.Distributor).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.CropType).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
             ?? throw new NotFoundException("Không tìm thấy đơn nhà phân phối.");
         if (await BatchHandlingEligibility.OrderHeldAsync(db, id, ct)) throw new ConflictException("Đơn đang tạm dừng xử lý điều chỉnh tồn.");
         if (order.OrderStatus != "PENDING") throw new ConflictException("Đơn đã được xử lý hoặc đã bị hủy, không thể duyệt lại.");
@@ -226,7 +226,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         var detail = await ToOrderDetail(order, ct);
         if (!detail.StockAvailable) throw new ConflictException("Tồn kho đủ điều kiện hiện tại không đủ để phê duyệt đơn.");
 
-        if (order.OrderDetails.Count == 0 || order.OrderDetails.Any(line => line.RequestedProductBatchId is null
+        if (order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Count() == 0 || order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(line => line.RequestedProductBatchId is null
                 || (line.AgreedPricePer100Kg is null ? line.RequestedQuantity != 1 || line.Unit != "Lô" : line.RequestedQuantity != line.RequestedWeightKg || line.Unit != "kg")))
             throw new ConflictException("Chỉ có thể phê duyệt đơn mua nguyên lô hợp lệ.");
 
@@ -246,7 +246,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         }
         // UnitPrice is the whole-lot price captured when the order was submitted.
         // Approval keeps that price unchanged; weight is used only for stock validation.
-        order.SubtotalAmount = order.OrderDetails.Sum(line => line.UnitPrice);
+        order.SubtotalAmount = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Sum(line => line.UnitPrice);
         order.TotalAmount = order.SubtotalAmount + order.TaxAmount;
         order.OrderStatus = "APPROVED"; order.ApprovedAt = DateTime.UtcNow; order.ApprovedByAccountId = actorAccountId; order.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -273,7 +273,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
         {
         if (!firstAttempt) db.ChangeTracker.Clear(); firstAttempt = false;
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var order = await db.PurchaseOrders.Include(o => o.Distributor).Include(o => o.OrderDetails).ThenInclude(d => d.CropType).Include(o => o.OrderDetails).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
+            var order = await db.PurchaseOrders.Include(o => o.Distributor).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.CropType).Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(d => d.RequestedProductBatch).SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct)
                 ?? throw new NotFoundException("Không tìm thấy đơn nhà phân phối.");
             if (order.OrderStatus != "PENDING") throw new ConflictException("Đơn đã được xử lý, không thể từ chối lại.");
             var holds = await db.InventoryReservations.Where(r => r.OrderDetail.PurchaseOrderId == id && r.ReleasedAt == null
@@ -288,8 +288,8 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
 
     private async Task<WarehouseDistributorOrderDetail> ToOrderDetail(SAW.Domain.Entities.PurchaseOrder order, CancellationToken ct)
     {
-        var cropIds = order.OrderDetails.Where(d => d.RequestedProductBatchId == null).Select(d => d.CropTypeId).ToList();
-        var batchIds = order.OrderDetails.Where(d => d.RequestedProductBatchId != null).Select(d => d.RequestedProductBatchId!.Value).ToList();
+        var cropIds = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Where(d => d.RequestedProductBatchId == null).Select(d => d.CropTypeId).ToList();
+        var batchIds = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Where(d => d.RequestedProductBatchId != null).Select(d => d.RequestedProductBatchId!.Value).ToList();
         var today = SAW.Domain.Common.VietnamTime.Today;
         var stock = await db.Inventories.AsNoTracking().Where(i => !BatchHandlingEligibility.PendingHandlingBatches(db).Contains(i.ProductBatchId) && (batchIds.Contains(i.ProductBatchId) || cropIds.Contains(i.ProductBatch.CropTypeId)) && i.ProductBatch.BatchStatus == "IN_STOCK" && (i.ProductBatch.ExpiryDate == null || i.ProductBatch.ExpiryDate >= today)).GroupBy(i => new { i.ProductBatchId, i.ProductBatch.CropTypeId }).Select(g => new { g.Key.ProductBatchId, g.Key.CropTypeId, Available = g.Sum(i => i.AvailableQuantity) }).ToListAsync(ct);
         var ownHolds = await db.InventoryReservations.AsNoTracking().Where(r => r.OrderDetail.PurchaseOrderId == order.PurchaseOrderId
@@ -297,7 +297,7 @@ public sealed class WarehouseInventoryRepository(AppDbContext db, IOrderReservat
             .GroupBy(r => r.OrderDetailId).Select(g => new { Id = g.Key, Kg = g.Sum(r => r.ReservedQuantity) }).ToDictionaryAsync(x => x.Id, x => x.Kg, ct);
         var acceptedTargets = await db.WeightOrderAmendments.AsNoTracking().Where(m => m.OrderDetail.PurchaseOrderId == order.PurchaseOrderId && m.State == "ACCEPTED")
             .OrderByDescending(m => m.Id).ToListAsync(ct);
-        var lines = order.OrderDetails.Select(d => { var available = stock.Where(s => d.RequestedProductBatchId.HasValue ? s.ProductBatchId == d.RequestedProductBatchId : s.CropTypeId == d.CropTypeId).Sum(s => s.Available)
+        var lines = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Select(d => { var available = stock.Where(s => d.RequestedProductBatchId.HasValue ? s.ProductBatchId == d.RequestedProductBatchId : s.CropTypeId == d.CropTypeId).Sum(s => s.Available)
             + (d.AgreedPricePer100Kg != null ? ownHolds.GetValueOrDefault(d.OrderDetailId) : 0m);
             var effectiveWeight = acceptedTargets.FirstOrDefault(m => m.OrderDetailId == d.OrderDetailId)?.FulfillableWeightKg ?? d.RequestedWeightKg;
             return new WarehouseDistributorOrderLine(d.OrderDetailId, d.RequestedProductBatch?.ProductName ?? d.CropType.CropName, d.RequestedProductBatch?.BatchCode, effectiveWeight, available, d.UnitPrice, d.ApprovedWeightKg, available >= effectiveWeight)

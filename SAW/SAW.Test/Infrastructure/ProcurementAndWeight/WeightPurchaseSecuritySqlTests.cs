@@ -12,7 +12,7 @@ namespace SAW.Test.Infrastructure.ProcurementAndWeight;
 public sealed partial class WeightPurchaseSqlTests
 {
     [ReceivingSqlFact]
-    public async Task Exact_50_percent_loss_cancels_all_unissued_lines_and_releases_only_that_orders_other_batch()
+    public async Task Exact_50_percent_cancels_only_affected_line_and_customer_can_keep_other_lot()
     {
         var first=await Lot(100);var otherLot=await Lot(200);
         var buyer=await Account("DISTRIBUTOR");var other=await Account("DISTRIBUTOR");var manager=await Account("WAREHOUSE_MANAGER");
@@ -20,20 +20,23 @@ public sealed partial class WeightPurchaseSqlTests
         var order=await Orders().CreateAsync(buyer,request with { Lots=[request.Lots[0],Request(otherLot.Batch,200,100).Lots[0]] },default);
         var unaffected=await Orders().CreateAsync(other,Request(otherLot.Batch,100,100),default);
         var count=await Count(first.Batch,first.Stock,50,manager);var preview=Assert.Single(count.View.WeightImpacts);
-        Assert.Equal(50,preview.LossPercent);Assert.Equal(50,preview.FulfillableWeightKg);Assert.Equal("CANCEL_ORDER",preview.Action);
-        Assert.Equal(2000000,preview.PreviousOrderTotal);Assert.Equal(0,preview.ProposedOrderTotal);
+        Assert.Equal(50,preview.LossPercent);Assert.Equal("CANCEL_LINE",preview.Action);Assert.Equal(1000000,preview.ProposedOrderTotal);
         await using var db=F.Context();
-        Assert.Equal("CANCELLED",await db.PurchaseOrders.Where(o=>o.PurchaseOrderId==order.Id).Select(o=>o.OrderStatus).SingleAsync());
+        Assert.Equal("PENDING",await db.PurchaseOrders.Where(o=>o.PurchaseOrderId==order.Id).Select(o=>o.OrderStatus).SingleAsync());
+        Assert.Equal(200,await db.Inventories.Where(i=>i.InventoryId==otherLot.Stock).Select(i=>i.ReservedQuantity).SingleAsync());
+        Assert.Equal(50,await db.Inventories.Where(i=>i.InventoryId==first.Stock).Select(i=>i.AvailableQuantity).SingleAsync());
+        var review=await Amendments().ReviewAsync(order.Id,buyer,default);Assert.True(review.NeedsConfirmation);
+        Assert.Single(review.Lines,l=>l.IsCancelled);var good=Assert.Single(review.Lines,l=>!l.IsCancelled);
+        var response=new OrderAdjustmentResponse(Guid.NewGuid(),review.Version,false,[new(good.LineId,"KEEP")],null);
+        await Amendments().RespondOrderAsync(order.Id,response,buyer,default);await Amendments().RespondOrderAsync(order.Id,response,buyer,default);
+        Assert.False((await Amendments().ReviewAsync(order.Id,buyer,default)).NeedsConfirmation);
+        await IssueAll(order.Id,manager);
         Assert.Equal("PENDING",await db.PurchaseOrders.Where(o=>o.PurchaseOrderId==unaffected.Id).Select(o=>o.OrderStatus).SingleAsync());
         Assert.Equal(100,await db.Inventories.Where(i=>i.InventoryId==otherLot.Stock).Select(i=>i.ReservedQuantity).SingleAsync());
-        Assert.Equal(50,await db.Inventories.Where(i=>i.InventoryId==first.Stock).Select(i=>i.AvailableQuantity).SingleAsync());
-        Assert.Equal("AUTO_CANCELLED",Assert.Single(await Amendments().ListAsync(order.Id,buyer,default)).State);
-        Assert.Single(await db.Notifications.Where(n=>n.AccountId==buyer&&n.RelatedEntityType=="PURCHASE_ORDER"&&n.RelatedEntityId==order.Id.ToString()&&n.Message.Contains("50%")).ToListAsync());
+        Assert.Equal(1000000,(await Orders().GetAsync(buyer,order.Id,default)).TotalAmount);
         var beforeNotifications=await db.Notifications.CountAsync(n=>n.AccountId==buyer);
-        var beforeEmails=await db.EmailOutbox.CountAsync();
-        Assert.Single(await db.EmailOutbox.Where(e=>e.AccountId==buyer&&e.EventKey=="WEIGHT:CANCEL:"+order.Id+":"+count.Id).ToListAsync());
-        await Adjustments().ReviewAsync(count.Id,new ReviewStockAdjustmentRequest(count.ReviewRequestId,"APPROVE","Isolated manager decision",count.View.ReviewSnapshot),manager,default);
-        Assert.Equal(beforeNotifications,await db.Notifications.CountAsync(n=>n.AccountId==buyer));Assert.Equal(beforeEmails,await db.EmailOutbox.CountAsync());
+        await Adjustments().ReviewAsync(count.Id,new(count.ReviewRequestId,"APPROVE","Isolated manager decision",count.View.ReviewSnapshot),manager,default);
+        Assert.Equal(beforeNotifications,await db.Notifications.CountAsync(n=>n.AccountId==buyer));
     }
 
     [ReceivingSqlFact]

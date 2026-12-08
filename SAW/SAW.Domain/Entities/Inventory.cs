@@ -2,6 +2,7 @@ namespace SAW.Domain.Entities;
 
 public class Inventory
 {
+    public decimal QuarantinedQuantity { get; set; }
     public long InventoryId { get; set; }
     public long ProductBatchId { get; set; }
     public int WarehouseLocationId { get; set; }

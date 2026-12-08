@@ -28,6 +28,7 @@ public sealed partial class ContractConsentSqlTests
         var key=Guid.NewGuid().ToString("N");var admin=new Account{Role=adminRole,Username=key,Email=key+"@test.invalid",FullName="Isolated browser admin",PasswordHash="test-only",AccountStatus="ACTIVE"};db.Accounts.Add(admin);await db.SaveChangesAsync();
         var manager=await db.Accounts.SingleAsync(a=>a.AccountId==c.Manager);var supplier=await db.Accounts.SingleAsync(a=>a.AccountId==c.Supplier);
         var contract=await db.SupplyContracts.SingleAsync(x=>x.SupplyContractId==c.Id);
+        var supplierCode=await db.Suppliers.Where(s=>s.AccountId==c.Supplier).Select(s=>s.SupplierCode).SingleAsync();
         await using var smtp=new LoopbackSmtp();
         foreach(var item in Config.AsEnumerable().Where(p=>p.Value!=null))f.ApiEnvironmentOverrides[item.Key.Replace(":","__")]=item.Value!;
         f.ApiEnvironmentOverrides["Email__DeliveryMode"]="Smtp";f.ApiEnvironmentOverrides["Smtp__Host"]="127.0.0.1";f.ApiEnvironmentOverrides["Smtp__Port"]=smtp.Port.ToString();f.ApiEnvironmentOverrides["Smtp__EnableSsl"]="false";
@@ -39,7 +40,7 @@ public sealed partial class ContractConsentSqlTests
         var evidence=Environment.GetEnvironmentVariable("SAW_TEST_EVIDENCE_DIRECTORY")??Path.Combine(Path.GetTempPath(),"SAW_PROCUREMENT_AND_WEIGHT_CONTRACT_BROWSER_EVIDENCE");Directory.CreateDirectory(evidence);
         var start=new ProcessStartInfo(Environment.GetEnvironmentVariable("SAW_TEST_NODE")??"node"){WorkingDirectory=Path.Combine(root.FullName,"Capstone_SAW_FE"),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
         start.ArgumentList.Add("tests/procurement-contract-browser.mjs");start.Environment["SAW_TEST_API_URL"]=api.BaseAddress!.ToString();start.Environment["SAW_TEST_EVIDENCE_DIRECTORY"]=evidence;
-        start.Environment["SAW_TEST_CONTRACT_CASE"]=JsonSerializer.Serialize(new{contractId=c.Id,contractCode=contract.ContractCode,expectedHash=c.Hash,files=new[]{first,second},
+        start.Environment["SAW_TEST_CONTRACT_CASE"]=JsonSerializer.Serialize(new{contractId=c.Id,contractCode=contract.ContractCode,supplierCode,expectedHash=c.Hash,files=new[]{first,second},
             startDate=contract.StartDate.ToString("yyyy-MM-dd"),endDate=contract.EndDate.ToString("yyyy-MM-dd"),
             expectedHarvestDate=contract.ExpectedHarvestDate!.Value.ToString("yyyy-MM-dd"),expectedDeliveryDate=contract.ExpectedDeliveryDate!.Value.ToString("yyyy-MM-dd"),
             manager=new{id=c.Manager,email=manager.Email,role="WAREHOUSE_MANAGER",token=BrowserToken(c.Manager,"WAREHOUSE_MANAGER")},

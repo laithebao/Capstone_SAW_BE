@@ -23,11 +23,15 @@ public sealed class ProcurementAndWeightConfiguration : IEntityTypeConfiguration
     }
     public void Configure(EntityTypeBuilder<PurchaseOrder> b)
     {
+        b.Property(x => x.AdjustmentVersion).HasDefaultValue(0);
+        b.Property(x => x.ConfirmedAdjustmentVersion).HasDefaultValue(0);
         b.Property(x => x.PurchasingPolicy).HasMaxLength(24).HasDefaultValue("LEGACY_WHOLE_LOT");
         b.Property(x => x.RequestPayloadHash).HasMaxLength(64);
     }
     public void Configure(EntityTypeBuilder<OrderDetail> b)
     {
+        b.Property(x => x.IsCancelled).HasDefaultValue(false);
+        b.Property(x => x.CancellationReason).HasMaxLength(1000);
         b.Property(x => x.AgreedPricePer100Kg).HasPrecision(18, 2);
         b.Property(x => x.OriginalAgreedWeightKg).HasPrecision(18, 3);
     }

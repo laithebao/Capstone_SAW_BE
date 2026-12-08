@@ -45,6 +45,8 @@ public sealed record DistributorOrderLine(long BatchId, string BatchCode, string
 {
     public decimal? AgreedPricePer100Kg { get; init; }
     public decimal LineTotal => WholeLotPrice;
+    public bool IsCancelled { get; init; }
+    public string? CancellationReason { get; init; }
 }
 public sealed record DistributorOrderEvent(string? OldStatus, string NewStatus, DateTime ChangedAt, string? Reason);
 public sealed record DistributorOrderSummary(long Id, string OrderCode, string Status, int LotCount,

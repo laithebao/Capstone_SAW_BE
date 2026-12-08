@@ -2,6 +2,9 @@ namespace SAW.Domain.Entities;
 
 public class OrderDetail
 {
+    public bool IsCancelled { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
     public long OrderDetailId { get; set; }
     public long PurchaseOrderId { get; set; }
 

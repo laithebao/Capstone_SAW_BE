@@ -64,7 +64,7 @@ public sealed class AuthorizationPolicyTests
     {
         if (controller == typeof(ContractIssuesController) && action == "Submit") return "SUPPLIER";
         if (controller == typeof(ContractIssuesController) && action == "Review") return "WAREHOUSE_MANAGER";
-        if (controller == typeof(WeightAmendmentsController) && action == "Respond") return "DISTRIBUTOR";
+        if (controller == typeof(WeightAmendmentsController) && action is "Respond" or "RespondOrder") return "DISTRIBUTOR";
         if (controller == typeof(AuthController) && action is "Logout" or "ChangePassword") return AllAuthenticated;
         if (controller == typeof(SupplierFilesController) && action is "Avatar" or "CatalogImage") return Public;
         if (controller == typeof(CropTypesController) && action is "Search" or "Get" or "Lookup") return "ADMINISTRATOR,SUPPLIER";

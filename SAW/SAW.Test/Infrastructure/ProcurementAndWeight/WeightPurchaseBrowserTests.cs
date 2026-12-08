@@ -21,6 +21,9 @@ public sealed partial class WeightPurchaseSqlTests
     {
         var lot=await Lot(112.375m);var buyer=await Account("DISTRIBUTOR");var tailBuyer=await Account("DISTRIBUTOR");var manager=await Account("WAREHOUSE_MANAGER");
         await using var db=F.Context();var batch=await db.ProductBatches.SingleAsync(b=>b.ProductBatchId==lot.Batch);
+        foreach(var customer in await db.Distributors.Where(d=>d.AccountId==buyer||d.AccountId==tailBuyer).ToListAsync()) customer.PhoneNumber="0901234567";
+        (await db.Accounts.SingleAsync(a=>a.AccountId==buyer)).PhoneNumber="0919999999";
+        await db.SaveChangesAsync();
         using var api=await F.ApiAsync();
         var root=new DirectoryInfo(AppContext.BaseDirectory);while(root!=null&&!Directory.Exists(Path.Combine(root.FullName,"Capstone_SAW_FE")))root=root.Parent;
         Assert.NotNull(root);
@@ -37,7 +40,8 @@ public sealed partial class WeightPurchaseSqlTests
         var log=await output+await error;await File.WriteAllTextAsync(Path.Combine(evidence,"weight-browser.log"),log);
         Assert.True(process.ExitCode==0,log);
         db.ChangeTracker.Clear();var order=await db.PurchaseOrders.Include(o=>o.OrderDetails).SingleAsync(o=>o.Distributor.AccountId==buyer);
-        Assert.Equal("CANCELLED",order.OrderStatus);Assert.Equal(850000,order.TotalAmount);
+        Assert.Equal("CANCELLED",order.OrderStatus);Assert.Equal(0,order.TotalAmount);
+        Assert.Equal("0901234567",order.ContactPhone);
         var line=Assert.Single(order.OrderDetails);Assert.Equal(100,line.OriginalAgreedWeightKg);Assert.Equal(100,line.RequestedWeightKg);Assert.Equal(0,line.ApprovedWeightKg);
         var stock=await db.Inventories.SingleAsync(i=>i.InventoryId==lot.Stock);Assert.Equal(0,stock.ReservedQuantity);Assert.Equal(50,stock.QuantityOnHand);Assert.Equal(50,stock.AvailableQuantity);
         Assert.Equal(1,await db.WeightOrderAmendments.CountAsync(a=>a.OrderDetailId==line.OrderDetailId&&a.State=="ACCEPTED"));

@@ -11,7 +11,13 @@ public sealed record AdjustmentLocation(int Id, string Code);
 public sealed record AdjustmentStock(long InventoryId, int WarehouseLocationId, string LocationCode, string LocationStatus,
     decimal SystemQuantityKg, decimal ReservedQuantityKg, DateTime LastUpdatedAt);
 public sealed record AdjustmentScope(AdjustmentBatch Batch, IReadOnlyList<AdjustmentStock> Stocks, string Snapshot,
-    bool CanRequest, string? LockReason, IReadOnlyList<AdjustmentRelatedOrder>? RelatedOrders = null);
+    bool CanRequest, string? LockReason, IReadOnlyList<AdjustmentRelatedOrder>? RelatedOrders = null)
+{
+    public OrderCountContext? OrderContext { get; init; }
+    public long? QuarantineAdjustmentId { get; init; }
+    public bool IsRecount { get; init; }
+}
+public sealed record OrderCountContext(long OrderId, long LineId, string OrderCode, decimal OrderWeightKg, decimal WarehouseWeightKg);
 public sealed record AdjustmentSummary(long Id, string AdjustmentCode, string RequestKind, string AdjustmentType,
     long ProductBatchId, string BatchCode, string ProductName, string Locations, decimal SystemQuantity,
     decimal ActualQuantity, decimal DifferenceQuantity, string Status, string CreatedBy, DateTime CreatedAt, string? WorkState = null, string? OrderCode = null);
@@ -19,7 +25,13 @@ public sealed record AdjustmentLine(long InventoryId, int WarehouseLocationId, s
     decimal ActualQuantity, decimal DifferenceQuantity, decimal? ReservedQuantity, DateTime? InventoryUpdatedAt);
 public sealed record AdjustmentImage(Guid Id, string Url);
 public sealed record AdjustmentDetail(AdjustmentSummary Summary, string Reason, string? ReviewedBy, DateTime? ReviewedAt,
-    string? ReviewNote, IReadOnlyList<AdjustmentLine> Lines, IReadOnlyList<AdjustmentImage> Images, AdjustmentResolutionDetail? Resolution = null);
+    string? ReviewNote, IReadOnlyList<AdjustmentLine> Lines, IReadOnlyList<AdjustmentImage> Images, AdjustmentResolutionDetail? Resolution = null)
+{
+    public string ScopeType { get; init; } = "BATCH";
+    public long? OrderDetailId { get; init; }
+    public long? FollowUpOfAdjustmentId { get; init; }
+    public IReadOnlyList<long> FollowUpIds { get; init; } = [];
+}
 public sealed record AdjustmentReservation(long Id, string OrderCode, string Status, decimal ReservedQuantityKg, decimal PickedQuantityKg, string? BatchCode = null, string? LocationCode = null);
 public sealed record AdjustmentReviewDetail(AdjustmentDetail Request, string BatchStatus, IReadOnlyList<AdjustmentStock> CurrentStocks,
     IReadOnlyList<AdjustmentReservation> Reservations, string ReviewSnapshot, bool CanApprove, string? ApprovalLockReason,
@@ -40,7 +52,12 @@ public sealed record ReviewStockAdjustmentRequest(Guid RequestId, string Decisio
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateStockAdjustmentRequest(Guid RequestId, long ProductBatchId, string RequestKind,
     long? InventoryId, decimal? ActualQuantityKg, string AdjustmentType, string Reason, string ExpectedSnapshot,
-    IReadOnlyList<Guid> ImageIds, long? ReplacesStockAdjustmentId = null);
+    IReadOnlyList<Guid> ImageIds, long? ReplacesStockAdjustmentId = null)
+{
+    public long? OrderId { get; init; }
+    public long? OrderDetailId { get; init; }
+    public decimal OutsideDamagedQuantityKg { get; init; }
+}
 
 public interface IStockAdjustmentRepository
 {
@@ -49,6 +66,8 @@ public interface IStockAdjustmentRepository
     Task<AdjustmentPage<AdjustmentBatch>> BatchesAsync(string? search, int page, int pageSize, CancellationToken ct);
     Task<IReadOnlyList<AdjustmentLocation>> LocationsAsync(CancellationToken ct);
     Task<AdjustmentScope> ScopeAsync(long batchId, string kind, long? inventoryId, CancellationToken ct);
+    Task<AdjustmentScope> OrderScopeAsync(long batchId, string kind, long? inventoryId, long orderId, long lineId, CancellationToken ct);
+    Task<AdjustmentScope> QuarantineScopeAsync(long adjustmentId, CancellationToken ct);
     Task<long> CreateAsync(CreateStockAdjustmentRequest request, int actorId, CancellationToken ct);
     Task<AdjustmentImage> UploadAsync(byte[] content, int actorId, CancellationToken ct);
     Task RemoveUploadAsync(Guid imageId, int actorId, CancellationToken ct);

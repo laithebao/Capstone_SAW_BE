@@ -31,7 +31,15 @@ public sealed partial class StockAdjustmentRepository
             : a.Lines.OrderBy(l => l.InventoryId).Select(l => new AdjustmentLine(l.InventoryId, l.Inventory.WarehouseLocationId,
                 l.LocationCode, l.SystemQuantity, l.ActualQuantity, l.ActualQuantity - l.SystemQuantity, l.ReservedQuantity, l.InventoryUpdatedAt)).ToList();
         return new(Summary(a), a.Reason, a.ReviewedByAccount?.FullName, a.ReviewedAt, a.ReviewNote, lines,
-            a.Images.OrderBy(i => i.UploadedAt).ThenBy(i => i.StockAdjustmentImageId).Select(i => new AdjustmentImage(i.StockAdjustmentImageId, i.ImageUrl)).ToList(), await ResolutionDetailAsync(db, id, ct));
+            (await ScopedImagesAsync(db, a, ct)).OrderBy(i => i.UploadedAt).ThenBy(i => i.StockAdjustmentImageId).Select(i => new AdjustmentImage(i.StockAdjustmentImageId, i.ImageUrl)).ToList(), a.ScopeType == "BATCH" ? await ResolutionDetailAsync(db, id, ct) : null) { ScopeType = a.ScopeType, OrderDetailId = a.ScopeOrderDetailId, FollowUpOfAdjustmentId = a.FollowUpOfAdjustmentId, FollowUpIds = await db.StockAdjustments.Where(x => x.FollowUpOfAdjustmentId == id).Select(x => x.StockAdjustmentId).ToListAsync(ct) };
+    }
+    private static async Task<IReadOnlyList<StockAdjustmentImage>> ScopedImagesAsync(AppDbContext db, StockAdjustment a, CancellationToken ct)
+    {
+        var visited = new HashSet<long>();
+        while (a.Images.Count == 0 && a.FollowUpOfAdjustmentId is { } parent && visited.Add(parent)) {
+            a = await db.StockAdjustments.AsNoTracking().Include(x => x.Images).SingleAsync(x => x.StockAdjustmentId == parent, ct);
+        }
+        return a.Images.ToList();
     }
     public async Task<AdjustmentPage<AdjustmentSummary>> SearchAsync(StockAdjustmentQuery q, CancellationToken ct)
     {

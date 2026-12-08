@@ -8,6 +8,39 @@ namespace SAW.Infrastructure.Repositories;
 
 internal static class WeightOrderWorkflow
 {
+    internal static async Task CancelLineAsync(AppDbContext db, OrderDetail line, long adjustmentId, int actor, string reason, CancellationToken ct)
+    {
+        if (line.IsCancelled) return;
+        var holds = await db.InventoryReservations.Where(r => r.OrderDetailId == line.OrderDetailId && r.ReleasedAt == null
+            && PickingRules.ActiveReservations.Contains(r.ReservationStatus)).ToListAsync(ct);
+        foreach (var hold in holds) {
+            hold.PickingHistoryBaselineId = await db.PickingHistories.Where(h => h.InventoryReservationId == hold.InventoryReservationId)
+                .MaxAsync(h => (long?)h.PickingHistoryId, ct) ?? hold.PickingHistoryBaselineId;
+            hold.PickedQuantity = 0; hold.ReservationStatus = "RELEASED"; hold.ReleasedAt = DateTime.UtcNow;
+        }
+        line.IsCancelled = true; line.CancelledAt = DateTime.UtcNow; line.CancellationReason = reason.Length > 1000 ? reason[..1000] : reason;
+        await InvalidateDraftsAsync(db, line.PurchaseOrderId, adjustmentId, actor, reason, ct);
+    }
+
+    internal static async Task RecalculateAsync(AppDbContext db, PurchaseOrder order, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        var lines = await db.OrderDetails.Where(l => l.PurchaseOrderId == order.PurchaseOrderId && !l.IsCancelled).ToListAsync(ct);
+        order.SubtotalAmount = lines.Sum(l => l.AgreedPricePer100Kg != null ? l.UnitPrice : l.RequestedQuantity * l.UnitPrice);
+        order.TaxAmount = lines.Sum(l => l.TaxAmount); order.TotalAmount = order.SubtotalAmount + order.TaxAmount;
+        order.UpdatedAt = DateTime.UtcNow;
+    }
+
+    internal static async Task RefreshProcessingStateAsync(AppDbContext db, PurchaseOrder order, CancellationToken ct)
+    {
+        if (order.ApprovedAt == null || order.OrderStatus == "CANCELLED") return;
+        var lines = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == order.PurchaseOrderId && !l.IsCancelled)
+            .Select(l => new { l.ApprovedWeightKg, Reserved = l.InventoryReservations.Where(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0,
+                Picked = l.InventoryReservations.Where(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.PickedQuantity) ?? 0 }).ToListAsync(ct);
+        if (lines.Count == 0) return;
+        order.OrderStatus = lines.Any(l => l.Reserved != l.ApprovedWeightKg || l.ApprovedWeightKg <= 0) ? "APPROVED"
+            : lines.All(l => l.Picked == l.Reserved) ? "PICKED" : lines.Any(l => l.Picked > 0) ? "PARTIALLY_PICKED" : "RESERVED";
+    }
     internal static async Task NotifyAsync(AppDbContext db, long orderId, string key, string title, string message, CancellationToken ct)
     {
         var account = await db.PurchaseOrders.Where(o => o.PurchaseOrderId == orderId).Select(o => o.Distributor.AccountId).SingleAsync(ct);

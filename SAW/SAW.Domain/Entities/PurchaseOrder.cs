@@ -2,6 +2,8 @@ namespace SAW.Domain.Entities;
 
 public class PurchaseOrder
 {
+    public int AdjustmentVersion { get; set; }
+    public int ConfirmedAdjustmentVersion { get; set; }
     public long PurchaseOrderId { get; set; }
     public string OrderCode { get; set; } = default!;
     public Guid? RequestId { get; set; }

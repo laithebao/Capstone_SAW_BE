@@ -26,6 +26,7 @@ public sealed partial class StockAdjustmentRepository
     {
         var a = await Details(db).SingleOrDefaultAsync(a => a.StockAdjustmentId == id, ct)
             ?? throw new NotFoundException("Không tìm thấy phiếu điều chỉnh.");
+        if (a.ScopeType != "BATCH") return await ReadScopedReviewAsync(db, a, ct);
         var batch = a.Inventory.ProductBatch;
         var weightPolicy = await UsesWeightPolicyAsync(db, batch.ProductBatchId, ct);
         var all = await db.Inventories.AsNoTracking().Include(i => i.WarehouseLocation)

@@ -20,7 +20,7 @@ public sealed partial class StockAdjustmentRepository
     {
         var batchId = stocks.First().ProductBatchId;
         var lines = await db.OrderDetails.Include(l => l.PurchaseOrder).Include(l => l.InventoryReservations)
-            .Where(l => l.RequestedProductBatchId == batchId && l.PurchaseOrder.PurchasingPolicy == WeightPurchasePolicy.Version
+            .Where(l => !l.IsCancelled && (adjustment.ScopeType != "ORDER" || l.OrderDetailId == adjustment.ScopeOrderDetailId) && l.RequestedProductBatchId == batchId && l.PurchaseOrder.PurchasingPolicy == WeightPurchasePolicy.Version
                 && UnissuedWeightStates.Contains(l.PurchaseOrder.OrderStatus)).ToListAsync(ct);
         if (await db.GoodsIssues.AnyAsync(g => lines.Select(l => l.PurchaseOrderId).Contains(g.PurchaseOrderId) && g.IssueStatus == "COMMITTED", ct))
             throw new ConflictException("Đơn đã xuất kho phải được rà soát riêng; không được hủy nghĩa vụ đã giao.");
@@ -38,25 +38,33 @@ public sealed partial class StockAdjustmentRepository
                     .Select(r => new LossHold(r.InventoryId, r.ReservedQuantity)).ToList()));
         }
         var physical = stocks.Select(s => new LossStock(s.InventoryId, adjustment.RequestKind == "DISPOSAL" ? 0
-            : s.InventoryId == adjustment.InventoryId ? adjustment.ActualQuantity : s.QuantityOnHand)).ToList();
-        var allocation = WeightLossAllocation.Allocate(physical, obligations);
+            : s.InventoryId == adjustment.InventoryId ? adjustment.ActualQuantity - s.QuarantinedQuantity : s.QuantityOnHand - s.QuarantinedQuantity)).ToList();
+        IReadOnlyList<LossAllocation> allocation;
+        if (adjustment.ScopeType == "ORDER") {
+            var own = obligations.Single(); var good = own.CurrentKg - (adjustment.SystemQuantity - adjustment.ActualQuantity);
+            if (good < 0) throw new ConflictException("Khối lượng đơn đã thay đổi; cần kiểm đếm lại.");
+            var cancel = WeightPurchasePolicy.MustCancel(own.OriginalKg, good);
+            allocation = [new(own.OrderId, own.LineId, good, cancel, cancel ? [] : own.Holds.Select(h => h.InventoryId == adjustment.InventoryId
+                ? h with { WeightKg = h.WeightKg - (adjustment.SystemQuantity - adjustment.ActualQuantity) } : h).Where(h => h.WeightKg > 0).ToList())];
+        } else allocation = WeightLossAllocation.Allocate(physical, obligations);
         var impacts = allocation.Select(a => {
             var line = lines.Single(l => l.OrderDetailId == a.LineId);
             var obligation = obligations.Single(o => o.LineId == a.LineId);
             var rate = line.AgreedPricePer100Kg ?? throw new ConflictException("Đơn theo kg thiếu giá đã thỏa thuận.");
             return new WeightLossImpact(a.OrderId, a.LineId, line.PurchaseOrder.OrderCode, line.PurchaseOrder.OrderStatus,
                 obligation.OriginalKg, obligation.CurrentKg, a.FulfillableKg, WeightPurchasePolicy.LossPercent(obligation.OriginalKg, a.FulfillableKg),
-                rate, line.UnitPrice, !a.CancelOrder && a.FulfillableKg > 0 ? WeightPurchasePolicy.Total(a.FulfillableKg, rate) : 0,
-                a.CancelOrder ? a.FulfillableKg == obligation.CurrentKg ? "CANCEL_RELATED_ORDER" : "CANCEL_ORDER" : a.FulfillableKg < obligation.CurrentKg ? "PROPOSE" : "NO_CHANGE");
+                rate, line.UnitPrice, !a.CancelLine && a.FulfillableKg > 0 ? WeightPurchasePolicy.Total(a.FulfillableKg, rate) : 0,
+                a.CancelLine ? "CANCEL_LINE" : a.FulfillableKg < obligation.CurrentKg ? "PROPOSE" : "NO_CHANGE");
         }).ToList();
         var orderIds = lines.Select(l => l.PurchaseOrderId).Distinct().ToList();
-        var orderAmounts = await db.OrderDetails.AsNoTracking().Where(l => orderIds.Contains(l.PurchaseOrderId))
-            .Select(l => new { l.PurchaseOrderId, l.OrderDetailId, l.UnitPrice, l.TaxAmount }).ToListAsync(ct);
+        var orderAmounts = await db.OrderDetails.AsNoTracking().Where(l => orderIds.Contains(l.PurchaseOrderId) && !l.IsCancelled)
+            .Select(l => new { l.PurchaseOrderId, l.OrderDetailId, l.UnitPrice, l.TaxAmount,
+                PendingAmount = db.WeightOrderAmendments.Where(m => m.OrderDetailId == l.OrderDetailId && m.State == "PENDING_CUSTOMER")
+                    .OrderByDescending(m => m.Id).Select(m => (decimal?)m.ProposedLineTotal).FirstOrDefault() }).ToListAsync(ct);
         impacts = impacts.Select(impact => impact with {
             PreviousOrderTotal = lines.First(l => l.PurchaseOrderId == impact.OrderId).PurchaseOrder.TotalAmount,
-            ProposedOrderTotal = allocation.Any(a => a.OrderId == impact.OrderId && a.CancelOrder) ? 0
-                : orderAmounts.Where(l => l.PurchaseOrderId == impact.OrderId).Sum(l =>
-                    (impacts.FirstOrDefault(i => i.LineId == l.OrderDetailId)?.ProposedLineTotal ?? l.UnitPrice) + l.TaxAmount)
+            ProposedOrderTotal = orderAmounts.Where(l => l.PurchaseOrderId == impact.OrderId).Sum(l =>
+                    (impacts.FirstOrDefault(i => i.LineId == l.OrderDetailId) is { } change ? change.Action == "CANCEL_LINE" ? 0 : change.ProposedLineTotal + l.TaxAmount : (l.PendingAmount ?? l.UnitPrice) + l.TaxAmount))
         }).ToList();
         return new(lines, allocation, impacts);
     }
@@ -66,13 +74,13 @@ public sealed partial class StockAdjustmentRepository
     {
         var plan = await WeightPlanAsync(db, a, stocks, ct);
         var now = DateTime.UtcNow;
-        var cancelledOrders = plan.Allocations.Where(x => x.CancelOrder).Select(x => x.OrderId).Distinct().ToHashSet();
-        var changedOrders = new HashSet<long>();
+        var cancelledLines = plan.Allocations.Where(x => x.CancelLine).Select(x => x.LineId).ToHashSet();
+        var changedOrders = plan.Impacts.Where(i => i.Action != "NO_CHANGE").Select(i => i.OrderId).ToHashSet();
         foreach (var allocation in plan.Allocations)
         {
             var line = plan.Lines.Single(l => l.OrderDetailId == allocation.LineId);
             var held = line.InventoryReservations.Where(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus)).ToList();
-            var unchanged = !allocation.CancelOrder && held.Count == allocation.Holds.Count
+            var unchanged = !allocation.CancelLine && held.Count == allocation.Holds.Count
                 && held.All(r => allocation.Holds.Any(h => h.InventoryId == r.InventoryId && h.WeightKg == r.ReservedQuantity));
             if (unchanged) continue;
             changedOrders.Add(line.PurchaseOrderId);
@@ -83,26 +91,28 @@ public sealed partial class StockAdjustmentRepository
                 row.PickedQuantity = 0; row.ReservationStatus = "RELEASED"; row.ReleasedAt = now;
             }
         }
-        foreach (var orderId in cancelledOrders) await WeightOrderWorkflow.CancelAsync(db, orderId, a.StockAdjustmentId, actor,
-            "SAW xin lỗi: hao hụt thực tế đạt ngưỡng 50% của một dòng đã thỏa thuận. Theo chính sách đã xác nhận, toàn đơn chưa xuất được hủy; các bên đối soát thanh toán bên ngoài.", ct);
+        foreach (var lineId in cancelledLines) await WeightOrderWorkflow.CancelLineAsync(db, plan.Lines.Single(l => l.OrderDetailId == lineId), a.StockAdjustmentId, actor,
+            "Dòng hàng bị hủy vì hao hụt đạt ngưỡng 50% khối lượng đã thỏa thuận. Các dòng khác được giữ nguyên.", ct);
         await db.SaveChangesAsync(ct); // Reservation triggers release counters before the physical count is reduced.
         foreach (var stock in stocks)
         {
             await db.Entry(stock).ReloadAsync(ct);
-            if (a.RequestKind == "DISPOSAL" || stock.InventoryId == a.InventoryId)
+            if (a.ScopeType == "ORDER") {
+                if (stock.InventoryId == a.InventoryId) { stock.QuantityOnHand -= a.SystemQuantity - a.ActualQuantity; stock.LastUpdatedAt = now; }
+            } else if (a.RequestKind == "DISPOSAL" || stock.InventoryId == a.InventoryId)
             { stock.QuantityOnHand = a.RequestKind == "DISPOSAL" ? 0 : a.ActualQuantity; stock.LastUpdatedAt = now; }
         }
         var oldBatchStatus = batch.BatchStatus;
         var historyBaseline = await db.BatchStatusHistories.Where(h => h.ProductBatchId == batch.ProductBatchId).MaxAsync(h => (long?)h.BatchStatusHistoryId,ct) ?? 0;
-        if (a.RequestKind == "DISPOSAL") {
+        if (a.ScopeType == "BATCH" && a.RequestKind == "DISPOSAL") {
             batch.BatchStatus = "DISPOSED"; batch.UpdatedAt = now;
             var offer = await db.BatchSaleOffers.SingleOrDefaultAsync(o => o.ProductBatchId == batch.ProductBatchId,ct);
             if (offer != null) { offer.IsPublished=false;offer.UpdatedAt=now; }
         }
         await db.SaveChangesAsync(ct);
-        if (a.RequestKind == "DISPOSAL" && !await db.BatchStatusHistories.AnyAsync(h => h.ProductBatchId == batch.ProductBatchId && h.BatchStatusHistoryId > historyBaseline && h.NewStatus == "DISPOSED",ct))
+        if (a.ScopeType == "BATCH" && a.RequestKind == "DISPOSAL" && !await db.BatchStatusHistories.AnyAsync(h => h.ProductBatchId == batch.ProductBatchId && h.BatchStatusHistoryId > historyBaseline && h.NewStatus == "DISPOSED",ct))
             db.BatchStatusHistories.Add(new BatchStatusHistory { ProductBatchId=batch.ProductBatchId,OldStatus=oldBatchStatus,NewStatus="DISPOSED",ChangedAt=now,ChangedByAccountId=actor,ChangeReason="Duyệt loại bỏ "+a.AdjustmentCode });
-        foreach (var allocation in plan.Allocations.Where(x => !x.CancelOrder && changedOrders.Contains(x.OrderId)))
+        foreach (var allocation in plan.Allocations.Where(x => !x.CancelLine && changedOrders.Contains(x.OrderId)))
         {
             var line = plan.Lines.Single(l => l.OrderDetailId == allocation.LineId);
             foreach (var hold in allocation.Holds)
@@ -114,7 +124,7 @@ public sealed partial class StockAdjustmentRepository
                 row.ReservedQuantity = hold.WeightKg; row.PickedQuantity = 0; row.ReservationStatus = "RESERVED"; row.ReleasedAt = null; row.ReservedAt = now;
             }
         }
-        foreach (var orderId in changedOrders.Except(cancelledOrders))
+        foreach (var orderId in changedOrders)
         {
             await WeightOrderWorkflow.InvalidateDraftsAsync(db, orderId, a.StockAdjustmentId, actor, "Đã kiểm đếm lại phần giữ hàng; cần kiểm tra và soạn lại trước khi xuất.", ct);
             var order = plan.Lines.First(l => l.PurchaseOrderId == orderId).PurchaseOrder;
@@ -132,6 +142,17 @@ public sealed partial class StockAdjustmentRepository
                 Reason = a.Reason, CreatedAt = now });
             if (impact.Action == "PROPOSE") await WeightOrderWorkflow.NotifyAsync(db, impact.OrderId, $"WEIGHT:{a.StockAdjustmentId}:{impact.LineId}",
                 "Đề xuất điều chỉnh khối lượng đơn hàng", $"Kho đã duyệt kiểm đếm. Dòng hàng còn {impact.FulfillableWeightKg:0.###} kg, giữ nguyên giá {impact.AgreedPricePer100Kg:0.##} đ/100 kg. Vui lòng mở đơn để đồng ý hoặc từ chối; chưa tiếp tục soạn/xuất trước phản hồi.", ct);
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var orderId in plan.Impacts.Where(i => i.Action != "NO_CHANGE").Select(i => i.OrderId).Distinct()) {
+            var order = plan.Lines.First(l => l.PurchaseOrderId == orderId).PurchaseOrder;
+            order.AdjustmentVersion++;
+            await WeightOrderWorkflow.RecalculateAsync(db, order, ct);
+            if (!await db.OrderDetails.AnyAsync(l => l.PurchaseOrderId == orderId && !l.IsCancelled, ct)) {
+                await WeightOrderWorkflow.CancelAsync(db, orderId, a.StockAdjustmentId, actor, "Không còn dòng hàng đủ điều kiện sau kiểm đếm.", ct);
+                order.ConfirmedAdjustmentVersion = order.AdjustmentVersion;
+            } else await WeightOrderWorkflow.NotifyAsync(db, orderId, $"WEIGHT:REVIEW:{orderId}:{a.StockAdjustmentId}", "Xác nhận các lô còn lại của đơn",
+                "Kho đã cập nhật từng lô bị ảnh hưởng. Các lô khác và lịch sử soạn được giữ nguyên. Vui lòng xem toàn đơn và xác nhận một lần trước khi tiếp tục.", ct);
         }
         if (resolution != null) { resolution.State = "RESOLVED"; resolution.Version++; resolution.UpdatedAt = now; resolution.ResolvedBatchWeightKg = stocks.Sum(s => s.QuantityOnHand); }
         db.AuditLogs.Add(new AuditLog { AccountId = actor, EntityName = "STOCK_ADJUSTMENT", EntityId = a.StockAdjustmentId.ToString(),

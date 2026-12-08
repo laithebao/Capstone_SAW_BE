@@ -52,9 +52,9 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
         var roleId = role.RoleId;
         var key = Guid.NewGuid().ToString("N");
         var account = new Account { RoleId = roleId, Username = key, Email = key + "@test.invalid", FullName = "Distributor test",
-            PasswordHash = "test-only", AccountStatus = "ACTIVE" };
+            PasswordHash = "test-only", AccountStatus = "ACTIVE", PhoneNumber = "0919999999" };
         db.Distributors.Add(new Distributor { Account = account, DistributorCode = "D-" + key[..20], DistributorName = "Test",
-            TaxCode = key[..20], ProfileStatus = "ACTIVE" });
+            TaxCode = key[..20], ProfileStatus = "ACTIVE", PhoneNumber = "0901234567" });
         await db.SaveChangesAsync();
         return account.AccountId;
     }

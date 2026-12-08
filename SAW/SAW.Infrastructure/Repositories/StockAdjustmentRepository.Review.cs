@@ -53,6 +53,11 @@ public sealed partial class StockAdjustmentRepository
                 .Select(o => new { o.WholeLotPrice, o.SourceStockAdjustmentId, o.RepricedForAdjustmentId, o.IsPublished }).SingleOrDefaultAsync(ct);
             if (before.ReviewSnapshot != request.ExpectedSnapshot)
                 throw new ConflictException("Yêu cầu hoặc số liệu đang xem đã thay đổi. Vui lòng tải lại và kiểm tra trước khi quyết định.");
+            if (a.ScopeType != "BATCH") {
+                await ApplyScopedReviewAsync(db, a, stock, before, request, actorId, ct);
+                db.AuditLogs.Add(new AuditLog { AccountId = actorId, EntityName = "STOCK_ADJUSTMENT", EntityId = id.ToString(), ActionType = "REVIEW_STOCK_ADJUSTMENT", CreatedAt = DateTime.UtcNow, Description = request.ReviewNote, NewDataJson = JsonSerializer.Serialize(new ReviewReceipt(request.RequestId, payload, id, request.Decision, before.WeightImpacts)) });
+                await db.SaveChangesAsync(ct); return true;
+            }
             var resolution = await db.StockAdjustmentResolutions.Include(r => r.StockAdjustment).ThenInclude(x => x.Inventory).ThenInclude(x => x.ProductBatch)
                 .SingleOrDefaultAsync(r => r.StockAdjustmentId == id, ct);
             var reviewScope = resolution == null ? new List<StockAdjustmentResolution>() : await CountScopeAsync(db, resolution, ct);

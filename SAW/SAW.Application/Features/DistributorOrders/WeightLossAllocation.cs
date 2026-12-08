@@ -4,7 +4,7 @@ public sealed record LossStock(long InventoryId, decimal RemainingKg);
 public sealed record LossHold(long InventoryId, decimal WeightKg);
 public sealed record LossObligation(long OrderId, long LineId, DateTime CreatedAt, decimal OriginalKg,
     decimal CurrentKg, IReadOnlyList<LossHold> Holds);
-public sealed record LossAllocation(long OrderId, long LineId, decimal FulfillableKg, bool CancelOrder,
+public sealed record LossAllocation(long OrderId, long LineId, decimal FulfillableKg, bool CancelLine,
     IReadOnlyList<LossHold> Holds);
 
 /// <summary>Free stock absorbs loss first. Older submitted obligations have priority. Only the same batch is reallocated.</summary>
@@ -14,9 +14,9 @@ public static class WeightLossAllocation
     {
         if (stock.Any(s => s.RemainingKg < 0) || obligations.Any(o => o.OriginalKg <= 0 || o.CurrentKg <= 0 || o.CurrentKg > o.OriginalKg))
             throw new ArgumentException("Invalid physical stock or immutable obligation baseline.");
-        var cancelled = new Dictionary<long,(long LineId,decimal PotentialKg)>();
+        var cancelled = new Dictionary<long,decimal>();
         var ordered = obligations.OrderBy(o => o.CreatedAt).ThenBy(o => o.OrderId).ThenBy(o => o.LineId).ToArray();
-        // A cancelled multi-line order releases its earlier allocations as well. Rebuild from the same snapshot.
+        // Release only the affected line, then rebuild from the same physical snapshot.
         while (true)
         {
             var pool = stock.ToDictionary(s => s.InventoryId, s => s.RemainingKg);
@@ -24,8 +24,8 @@ public static class WeightLossAllocation
             var restart = false;
             foreach (var obligation in ordered)
             {
-                if (cancelled.TryGetValue(obligation.OrderId,out var cause)) { result.Add(new(obligation.OrderId, obligation.LineId,
-                    cause.LineId == obligation.LineId ? cause.PotentialKg : obligation.CurrentKg, true, [])); continue; }
+                if (cancelled.TryGetValue(obligation.LineId,out var potential)) { result.Add(new(obligation.OrderId, obligation.LineId,
+                    potential, true, [])); continue; }
                 var remaining = obligation.CurrentKg;
                 var allocations = new Dictionary<long,decimal>();
                 void Take(long inventory,decimal ceiling) {
@@ -39,7 +39,7 @@ public static class WeightLossAllocation
                 var fulfillable = obligation.CurrentKg - remaining;
                 if (WeightPurchasePolicy.MustCancel(obligation.OriginalKg, fulfillable))
                 {
-                    cancelled.Add(obligation.OrderId,(obligation.LineId,fulfillable)); restart = true; break;
+                    cancelled.Add(obligation.LineId,fulfillable); restart = true; break;
                 }
                 result.Add(new(obligation.OrderId, obligation.LineId, fulfillable, false, allocations.Select(a=>new LossHold(a.Key,a.Value)).ToList()));
             }

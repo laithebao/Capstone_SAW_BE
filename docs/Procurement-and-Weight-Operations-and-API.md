@@ -51,18 +51,28 @@ Evidence is private and access-controlled: supplier owner, creating manager/revi
 
 ## Approved loss and customer decisions
 
-Unapproved stock adjustments do not change physical stock, cancel orders or propose a new payable amount. The manager sees physical before/after, allocation, per-line original/current/possible kg, cumulative loss, agreed rate, line amount and whole-order amount before approving.
+Unapproved stock adjustments do not change physical stock, cancel lines or propose a new payable amount. An outside-order suspected damaged quantity is quarantined immediately and excluded from saleable stock while it awaits a separate count decision. The manager sees physical before/after, allocation, per-line original/current/possible kg, cumulative loss, agreed rate, line amount and whole-order amount before approving.
 
-After approval, use unreserved physical stock first. Keep existing positions when sufficient and top up within the same batch deterministically. Do not replace goods from another crop/batch. Existing dispatched orders and their records remain unchanged.
+For routine warehouse counts, use unreserved physical stock first after approval. Keep existing positions when sufficient and top up within the same batch deterministically. Do not replace goods from another crop/batch. Existing dispatched orders and their records remain unchanged.
 
 - Less than 50% loss against **original** line kg: create PENDING_CUSTOMER with automatic same-rate amount. Picking/issue/approval is held until response. Acceptance is recorded before updating the line; do not reapply MOQ to the agreed reduced quantity.
-- At least 50% loss: cancel the entire unissued V2 order, keep cancellation evidence, release only its own holds, and enqueue a reason/apology. AUTO_CANCELLED evidence is not a zero-price proposal.
-- Customer decline: cancel the same unissued order; retain the response and explanation.
+- At least 50% cumulative loss: cancel only the affected unissued line, preserve its original quantity/rate and decision evidence, and release only its holds. Healthy sibling lines and their picking history remain. AUTO_CANCELLED evidence is not a zero-price proposal.
+- The customer reviews the entire current order once, choosing KEEP or REMOVE for each remaining line, or explicitly cancelling the whole remainder. A version check rejects stale responses. Declining one line does not cancel its siblings. The whole order cancels automatically only when no active line remains. Every active confirmed line ships together.
 - On affected picking, preserve historical records, reset the effective picking baseline and invalidate stale draft issues. A new pick is needed after acceptance.
 
 Repeated counts use the original baseline: 100 → 85 → 49 means 51% cumulative loss. Good residual stock remains stock, and a tail below 100 kg can be sold using MAX. Customer notifications and email outbox entries commit with the decision; external delivery/payment success is not inferred.
 
 The 50% cancellation threshold is an explicit SAW policy, not a statutory/FAO rule. The complete order policy is disclosed at checkout. The implementation does not process online payment/refunds or create a physical return automatically.
+
+## Order-scoped counts and quarantine
+
+The picking-page report links carry order and line IDs. The server validates the selected batch, order, active reservation, location and snapshot. At each location, SystemQuantity is the quantity held for that line, not the whole inventory position. A 400 kg order on a 1,000 kg lot is counted against 400 kg. If only 370 kg is good, approval subtracts 30 kg from physical stock (1,000 -> 970); uninspected free stock never silently covers the shortage. Scoped DISPOSAL removes that order portion without disposing the whole batch.
+
+The picking count form contains only the order portion; staff handle damage outside that order through a separate warehouse adjustment after order processing. The form does not send an outside damaged quantity. Existing explicit remainder reports remain supported for historical evidence and safe reconciliation. If the 400 kg order portion is good and 600 kg outside it is suspected damaged, the report can quarantine the unreserved 600 kg immediately and create a linked REMAINDER request. The validated 400 kg can ship while that follow-up remains pending. Its approval subtracts the 600 kg once and releases its quarantine, whether approved before or after shipment. Another customer's reserved stock cannot be quarantined through this shortcut. A rejected remainder remains quarantined; staff can submit a linked recount and the manager can approve the newly verified good portion. Routine full-position counts are blocked while quarantine needs reconciliation.
+
+Migration: `20261208132004_OrderLineLossAndScopedCounting`. It adds line cancellation metadata, order confirmation versions, count scope and inventory quarantine. It preserves old cancellations and immutable baseline/evidence; rollback refuses to discard new scope or line-decision data.
+
+New routes: GET weight-amendments/review and POST weight-amendments/respond under /api/orders/{orderId}; orderId and lineId query context on the operation scope route; GET /api/operation/stock-adjustments/{id}/quarantine-scope for rejected outside counts. The existing create request accepts orderId/orderDetailId/outsideDamagedQuantityKg, or replacesStockAdjustmentId for a quarantine recount. All writes use the warehouse transaction gate and idempotency receipts.
 
 ## API surface
 

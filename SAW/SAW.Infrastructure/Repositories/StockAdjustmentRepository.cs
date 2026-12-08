@@ -34,6 +34,9 @@ public sealed partial class StockAdjustmentRepository(DbContextOptions<AppDbCont
                     throw new ConflictException("Mã thao tác đã được dùng cho yêu cầu khác. Vui lòng tải lại.");
                 return previous.StockAdjustmentId;
             }
+            if (request.OrderId != null) return await CreateOrderCountAsync(db, request, actorId, payloadHash, ct);
+            if (request.ReplacesStockAdjustmentId is { } quarantineId && await db.StockAdjustments.AnyAsync(a => a.StockAdjustmentId == quarantineId && a.ScopeType == "REMAINDER", ct))
+                return await CreateQuarantineRecountAsync(db, request, quarantineId, actorId, payloadHash, ct);
             var batch = await WarehouseOperationTransaction.LockBatchAsync(db, request.ProductBatchId, ct);
             var inventory = await WarehouseOperationTransaction.LockInventoryAsync(db, batch.ProductBatchId, ct);
             foreach (var location in inventory.Select(i => i.WarehouseLocationId).Distinct().Order())
@@ -133,6 +136,7 @@ public sealed partial class StockAdjustmentRepository(DbContextOptions<AppDbCont
             .Select(a => new { a.RequestKind, a.InventoryId }).ToListAsync(ct);
         var reason = batch.BatchStatus is "CANCELLED" or "DISPOSED" or "DELETED" ? "Lô đã hủy hoặc đã loại bỏ; không thể lập yêu cầu."
             : selected.Count == 0 ? "Lô chưa có tồn kho."
+            : selected.Any(i => i.QuarantinedQuantity > 0) ? "Có phần hàng đang cách ly. Xử lý hoặc kiểm đếm lại phiếu cách ly trước khi kiểm đếm toàn vị trí."
             : selected.Any(i => i.Unit != "kg") ? "Đơn vị tồn kho phải là kg."
             : kind == "COUNT" && selected.Any(i => i.WarehouseLocation.LocationStatus != "ACTIVE") ? "Vị trí kho không hoạt động."
             : kind == "DISPOSAL" && selected.Sum(i => i.QuantityOnHand) <= 0 ? "Lô không còn tồn để đề nghị loại bỏ."

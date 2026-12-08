@@ -16,14 +16,14 @@ public sealed class PickingRepository(DbContextOptions<AppDbContext> options, IH
         await using var db = Context();
         var rows = db.PurchaseOrders.AsNoTracking().Where(o => o.ApprovedAt != null && o.ApprovedByAccountId != null
             && (o.OrderStatus == "CANCELLED" || PickingRules.WorkStatuses.Contains(o.OrderStatus)
-            && (!o.OrderDetails.Any(l => l.InventoryReservations.Any(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)))
-                || o.OrderDetails.Any(l => l.InventoryReservations.Any(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)
+            && (!o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.InventoryReservations.Any(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)))
+                || o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.InventoryReservations.Any(r => PickingRules.ActiveReservations.Contains(r.ReservationStatus)
                     && r.PickedQuantity < r.ReservedQuantity))
-                || o.OrderDetails.Any(l => l.ApprovedWeightKg > (l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus))
+                || o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.ApprovedWeightKg > (l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus))
                     .Sum(r => (decimal?)r.ReservedQuantity) ?? 0)))));
         if (query.Status is not null) rows = rows.Where(o => o.OrderStatus == query.Status);
         if (query.Search is { } term) rows = rows.Where(o => o.OrderCode.Contains(term) || o.Distributor.DistributorName.Contains(term)
-            || o.OrderDetails.Any(l => l.CropType.CropName.Contains(term)
+            || o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.CropType.CropName.Contains(term)
                 || (l.RequestedProductBatch != null && (l.RequestedProductBatch.BatchCode.Contains(term) || l.RequestedProductBatch.ProductName.Contains(term)))
                 || l.InventoryReservations.Any(r => r.Inventory.ProductBatch.BatchCode.Contains(term)
                 || r.Inventory.ProductBatch.ProductName.Contains(term))));
@@ -42,12 +42,12 @@ public sealed class PickingRepository(DbContextOptions<AppDbContext> options, IH
         var summariesData = await ordered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).Select(o => new
         {
             Id = o.PurchaseOrderId, o.OrderCode, o.Distributor.DistributorName, o.ApprovedAt, o.ExpectedDeliveryDate, o.OrderStatus,
-            Approved = o.OrderDetails.Sum(l => (decimal?)l.ApprovedWeightKg) ?? 0,
-            Reserved = o.OrderDetails.SelectMany(l => l.InventoryReservations).Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0,
-            Picked = o.OrderDetails.SelectMany(l => l.InventoryReservations).Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.PickedQuantity) ?? 0,
-            FullyAllocated = o.OrderDetails.Any() && !o.OrderDetails.Any(l => l.ApprovedWeightKg <= 0 || l.ApprovedWeightKg !=
+            Approved = o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Sum(l => (decimal?)l.ApprovedWeightKg) ?? 0,
+            Reserved = o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).SelectMany(l => l.InventoryReservations).Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0,
+            Picked = o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).SelectMany(l => l.InventoryReservations).Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.PickedQuantity) ?? 0,
+            FullyAllocated = o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any() && !o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.ApprovedWeightKg <= 0 || l.ApprovedWeightKg !=
                 (l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0)),
-            HasPickable = !BatchHandlingEligibility.HeldOrders(db).Contains(o.PurchaseOrderId) && o.OrderDetails.Any(l => l.RequestedProductBatchId != null
+            HasPickable = !BatchHandlingEligibility.HeldOrders(db).Contains(o.PurchaseOrderId) && o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.RequestedProductBatchId != null
                 && (l.AgreedPricePer100Kg != null || l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg)
                 && !l.InventoryReservations.Any(p => p.ReleasedAt == null && PickingRules.ActiveReservations.Contains(p.ReservationStatus)
                     && (p.Inventory.Unit != "kg" || p.Inventory.WarehouseLocation.LocationStatus != "ACTIVE"))
@@ -72,19 +72,19 @@ public sealed class PickingRepository(DbContextOptions<AppDbContext> options, IH
     private static async Task<PickingOrderDetail> ReadAsync(AppDbContext db, long id, CancellationToken ct)
     {
         var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.CropType)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.RequestedProductBatch)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.ProductBatch)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.WarehouseLocation)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.PickingHistories).ThenInclude(h => h.PickedByAccount)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.CropType)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.RequestedProductBatch)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.ProductBatch)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.WarehouseLocation)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.PickingHistories).ThenInclude(h => h.PickedByAccount)
             .AsSplitQuery().SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct) ?? throw new NotFoundException("Không tìm thấy đơn hàng.");
         if (order.ApprovedAt is null || order.ApprovedByAccountId is null)
             throw new ConflictException("Đơn chưa được phê duyệt cho xử lý kho.");
         var blockedBatches = await db.StockAdjustments.AsNoTracking().Where(a => BatchHandlingEligibility.PendingHandlingBatches(db).Contains(a.Inventory.ProductBatchId))
             .Select(a => new { a.Inventory.ProductBatchId, a.RequestKind }).ToListAsync(ct);
-        var batchIds = order.OrderDetails.Where(l => l.RequestedProductBatchId != null).Select(l => l.RequestedProductBatchId!.Value).ToList();
+        var batchIds = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Where(l => l.RequestedProductBatchId != null).Select(l => l.RequestedProductBatchId!.Value).ToList();
         var stocks = await db.Inventories.AsNoTracking().Where(i => batchIds.Contains(i.ProductBatchId)).ToListAsync(ct);
-        var lines = order.OrderDetails.OrderBy(l => l.OrderDetailId).Select(l => new PickingOrderLine(l.OrderDetailId, l.CropType.CropName,
+        var lines = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).OrderBy(l => l.OrderDetailId).Select(l => new PickingOrderLine(l.OrderDetailId, l.CropType.CropName,
             l.RequestedProductBatchId, l.RequestedProductBatch?.BatchCode, l.RequestedProductBatch?.ProductName, l.ApprovedWeightKg,
             l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => r.ReservedQuantity),
             l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => r.PickedQuantity),
@@ -114,9 +114,13 @@ public sealed class PickingRepository(DbContextOptions<AppDbContext> options, IH
         var adjustments = await db.StockAdjustmentResolutions.AsNoTracking().Where(r => r.PurchaseOrderId == id)
             .OrderByDescending(r => r.StockAdjustmentId).Select(r => new PickingAdjustmentWork(r.StockAdjustmentId, r.StockAdjustment.AdjustmentCode,
                 r.State == "PENDING_CUSTOMER" || r.State == "CUSTOMER_ACCEPTED" || r.State == "CUSTOMER_DECLINED" || r.State == "ORDER_CANCELLED" ? "PENDING_MANAGER" : r.State)).ToListAsync(ct);
+        var scopedAdjustments = await db.StockAdjustments.AsNoTracking().Where(a => a.ScopeType == "ORDER" && db.OrderDetails.Any(l => l.OrderDetailId == a.ScopeOrderDetailId && l.PurchaseOrderId == id))
+            .OrderByDescending(a => a.StockAdjustmentId).Select(a => new PickingAdjustmentWork(a.StockAdjustmentId, a.AdjustmentCode,
+                a.AdjustmentStatus == "PENDING" ? "PENDING_MANAGER" : a.AdjustmentStatus == "REJECTED" ? "REJECTED_HELD" : "RESOLVED")).ToListAsync(ct);
+        adjustments.AddRange(scopedAdjustments);
         return new(new(order.PurchaseOrderId, order.OrderCode, order.Distributor.DistributorName, order.ApprovedAt,
             order.ExpectedDeliveryDate, order.OrderStatus, lines.Sum(l => l.ApprovedWeightKg), lines.Sum(l => l.ReservedWeightKg),
-            lines.Sum(l => l.PickedWeightKg), lockReason is null, lockReason), lines, adjustments);
+            lines.Sum(l => l.PickedWeightKg), lockReason is null, lockReason), lines, adjustments) { UsesWeightPolicy = order.PurchasingPolicy == SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version };
     }
     private static string? OrderReason(string status, bool fullyAllocated, bool hasPickable) =>
         status == "APPROVED" ? "Đơn đã được duyệt, đang chờ phân bổ đủ hàng; chưa thể xác nhận soạn hàng."

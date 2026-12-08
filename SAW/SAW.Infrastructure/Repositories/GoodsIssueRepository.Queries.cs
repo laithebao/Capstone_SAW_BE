@@ -53,7 +53,7 @@ public sealed partial class GoodsIssueRepository
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var rows = db.PurchaseOrders.AsNoTracking().Where(o => GoodsIssueRules.OrderStatuses.Contains(o.OrderStatus)
             && o.ApprovedAt != null && o.ApprovedByAccountId != null && !BatchHandlingEligibility.HeldOrders(db).Contains(o.PurchaseOrderId)
-            && o.OrderDetails.Any(l => l.RequestedProductBatchId != null
+            && o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.RequestedProductBatchId != null
                 && l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg
                 && !l.InventoryReservations.Any(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus)
                     && (r.ReservationStatus != "PICKED" || r.PickedQuantity != r.ReservedQuantity))
@@ -79,16 +79,16 @@ public sealed partial class GoodsIssueRepository
     private static async Task<GoodsIssueOrder> ReadOrderAsync(AppDbContext db, long id, CancellationToken ct)
     {
         var order = await db.PurchaseOrders.AsNoTracking().Include(o => o.Distributor)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.ProductBatch)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.WarehouseLocation)
-            .Include(o => o.OrderDetails).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.GoodsIssueDetails).ThenInclude(d => d.GoodsIssue)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.ProductBatch)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.Inventory).ThenInclude(i => i.WarehouseLocation)
+            .Include(o => o.OrderDetails.Where(activeLine => !activeLine.IsCancelled)).ThenInclude(l => l.InventoryReservations).ThenInclude(r => r.GoodsIssueDetails).ThenInclude(d => d.GoodsIssue)
             .AsSplitQuery().SingleOrDefaultAsync(o => o.PurchaseOrderId == id, ct) ?? throw new NotFoundException("Không tìm thấy đơn hàng.");
         var orderHeld = await BatchHandlingEligibility.OrderHeldAsync(db, id, ct);
         var blockedBatches = await db.StockAdjustments.AsNoTracking().Where(a => BatchHandlingEligibility.PendingHandlingBatches(db).Contains(a.Inventory.ProductBatchId))
             .Select(a => new { a.Inventory.ProductBatchId, a.RequestKind }).ToListAsync(ct);
-        var batchIds = order.OrderDetails.Where(l => l.RequestedProductBatchId != null).Select(l => l.RequestedProductBatchId!.Value).ToList();
+        var batchIds = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Where(l => l.RequestedProductBatchId != null).Select(l => l.RequestedProductBatchId!.Value).ToList();
         var stocks = await db.Inventories.AsNoTracking().Where(i => batchIds.Contains(i.ProductBatchId)).ToListAsync(ct);
-        var allocations = order.OrderDetails.OrderBy(l => l.OrderDetailId).SelectMany(l => l.InventoryReservations
+        var allocations = order.OrderDetails.Where(activeLine => !activeLine.IsCancelled).OrderBy(l => l.OrderDetailId).SelectMany(l => l.InventoryReservations
             .Where(r => (r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus))
                 || r.GoodsIssueDetails.Any(d => d.GoodsIssue.IssueStatus == "COMMITTED"))
             .OrderBy(r => r.InventoryReservationId).Select(r =>

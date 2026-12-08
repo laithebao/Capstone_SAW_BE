@@ -10,6 +10,7 @@ public class InventoryConfiguration : IEntityTypeConfiguration<Inventory>
     {
         builder.ToTable("INVENTORY");
         builder.HasKey(x => x.InventoryId);
+        builder.Property(x => x.QuarantinedQuantity).HasPrecision(18, 3).HasDefaultValue(0m);
         builder.Property(x => x.InventoryId).HasColumnName("InventoryID").UseIdentityColumn();
         builder.Property(x => x.ProductBatchId).HasColumnName("ProductBatchID").IsRequired();
         builder.Property(x => x.WarehouseLocationId).HasColumnName("WarehouseLocationID").IsRequired();

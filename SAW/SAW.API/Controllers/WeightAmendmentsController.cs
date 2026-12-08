@@ -21,4 +21,13 @@ public sealed class WeightAmendmentsController(IWeightAmendmentService service) 
         await service.RespondAsync(orderId, id, request, Actor, ct);
         return Ok(ApiResponse<IReadOnlyList<WeightAmendmentInfo>>.Success(await service.ListAsync(orderId, Actor, ct)));
     }
+    [HttpGet("review")]
+    public async Task<IActionResult> Review(long orderId, CancellationToken ct) => Ok(ApiResponse<OrderAdjustmentReview>.Success(await service.ReviewAsync(orderId, Actor, ct)));
+    [HttpPost("respond")]
+    [Authorize(Roles = "DISTRIBUTOR")]
+    public async Task<IActionResult> RespondOrder(long orderId, OrderAdjustmentResponse request, CancellationToken ct)
+    {
+        await service.RespondOrderAsync(orderId, request, Actor, ct);
+        return Ok(ApiResponse<OrderAdjustmentReview>.Success(await service.ReviewAsync(orderId, Actor, ct)));
+    }
 }

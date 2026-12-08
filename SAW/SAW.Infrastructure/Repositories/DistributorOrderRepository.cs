@@ -27,13 +27,13 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             Cancelled = g.Count(o => o.OrderStatus == "CANCELLED"),
             Spent = g.Sum(o => o.OrderStatus == "DELIVERED" ? o.TotalAmount : 0m)
         }).SingleOrDefaultAsync(ct);
-        var acceptedPartialValue = await db.OrderDetails.Where(l => l.PurchaseOrder.DistributorId == owner.DistributorId
+        var acceptedPartialValue = await db.OrderDetails.Where(l => !l.IsCancelled && l.PurchaseOrder.DistributorId == owner.DistributorId
             && l.PurchaseOrder.OrderStatus == DeliveryRefusalRules.PartialStatus && l.PurchaseOrder.ReceivedAt != null
             && !db.OrderDeliveryRefusalLots.Any(r => r.OrderDetailId == l.OrderDetailId))
             .SumAsync(l => (decimal?)(l.UnitPrice + l.TaxAmount), ct) ?? 0m;
         var recent = await rows.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.PurchaseOrderId).Take(4)
             .Select(o => new DistributorOrderSummary(o.PurchaseOrderId, o.OrderCode, o.OrderStatus,
-                o.OrderDetails.Count, o.TotalAmount, o.CreatedAt, o.ExpectedDeliveryDate, db.WeightOrderAmendments.Any(a => a.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && a.State == "PENDING_CUSTOMER") ? "PENDING_CUSTOMER" : db.StockAdjustmentResolutions.Where(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED").OrderByDescending(r => r.StockAdjustmentId).Select(r => r.State).FirstOrDefault())).ToListAsync(ct);
+                o.OrderDetails.Count(l => !l.IsCancelled), o.TotalAmount, o.CreatedAt, o.ExpectedDeliveryDate, o.AdjustmentVersion != o.ConfirmedAdjustmentVersion || db.WeightOrderAmendments.Any(a => a.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && a.State == "PENDING_CUSTOMER") ? "PENDING_CUSTOMER" : db.StockAdjustmentResolutions.Where(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED").OrderByDescending(r => r.StockAdjustmentId).Select(r => r.State).FirstOrDefault())).ToListAsync(ct);
         return new(totals?.Pending ?? 0, totals?.Successful ?? 0, totals?.Cancelled ?? 0, (totals?.Spent ?? 0m) + acceptedPartialValue, recent);
     }
     private static async Task<Distributor> OwnerAsync(AppDbContext db, int accountId, CancellationToken ct) =>
@@ -158,7 +158,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
         var items = await rows.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.PurchaseOrderId)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(o => new DistributorOrderSummary(o.PurchaseOrderId, o.OrderCode, o.OrderStatus,
-                o.OrderDetails.Count, o.TotalAmount, o.CreatedAt, o.ExpectedDeliveryDate, db.WeightOrderAmendments.Any(a => a.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && a.State == "PENDING_CUSTOMER") ? "PENDING_CUSTOMER" : db.StockAdjustmentResolutions.Where(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED").OrderByDescending(r => r.StockAdjustmentId).Select(r => r.State).FirstOrDefault())).ToListAsync(ct);
+                o.OrderDetails.Count(l => !l.IsCancelled), o.TotalAmount, o.CreatedAt, o.ExpectedDeliveryDate, o.AdjustmentVersion != o.ConfirmedAdjustmentVersion || db.WeightOrderAmendments.Any(a => a.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && a.State == "PENDING_CUSTOMER") ? "PENDING_CUSTOMER" : db.StockAdjustmentResolutions.Where(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED").OrderByDescending(r => r.StockAdjustmentId).Select(r => r.State).FirstOrDefault())).ToListAsync(ct);
         return new(items, total, query.Page, query.PageSize);
     }
 
@@ -182,10 +182,10 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             order.ReceivedAt is { } received ? Utc(received) : null, cancel, receipt,
             order.OrderDetails.OrderBy(l => l.OrderDetailId).Select(l => new DistributorOrderLine(
                 l.RequestedProductBatchId ?? 0, l.RequestedProductBatch?.BatchCode ?? "", l.RequestedProductBatch?.ProductName ?? "",
-                l.ApprovedWeightKg > 0 ? l.ApprovedWeightKg : accepted.FirstOrDefault(a => a.OrderDetailId == l.OrderDetailId)?.FulfillableWeightKg ?? l.RequestedWeightKg, l.UnitPrice, l.RequestedWeightKg,
+                l.IsCancelled ? 0 : l.ApprovedWeightKg > 0 ? l.ApprovedWeightKg : accepted.FirstOrDefault(a => a.OrderDetailId == l.OrderDetailId)?.FulfillableWeightKg ?? l.RequestedWeightKg, l.IsCancelled ? 0 : l.UnitPrice, l.RequestedWeightKg,
                 l.AgreedPricePer100Kg is { } rate ? WeightPurchasePolicy.Total(l.OriginalAgreedWeightKg ?? l.RequestedWeightKg, rate)
                     : db.OrderAmendments.Where(a => a.OrderDetailId == l.OrderDetailId).OrderBy(a => a.OrderAmendmentId).Select(a => (decimal?)a.PreviousWholeLotPrice).FirstOrDefault() ?? l.UnitPrice,
-                refusedLines.Contains(l.OrderDetailId)) { AgreedPricePer100Kg = l.AgreedPricePer100Kg }).ToList(),
+                refusedLines.Contains(l.OrderDetailId)) { AgreedPricePer100Kg = l.AgreedPricePer100Kg, IsCancelled = l.IsCancelled, CancellationReason = l.CancellationReason }).ToList(),
             order.StatusHistories.OrderBy(h => h.ChangedAt).ThenBy(h => h.OrderStatusHistoryId)
                 .Select(h => new DistributorOrderEvent(h.OldStatus, h.NewStatus, Utc(h.ChangedAt), h.ChangeReason)).ToList());
     }
@@ -217,7 +217,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
                 var stock = await db.Inventories.FromSqlInterpolated($"SELECT * FROM INVENTORY WITH (UPDLOCK, HOLDLOCK) WHERE ProductBatchID={selected.BatchId}").OrderBy(i => i.InventoryId).ToListAsync(ct);
                 var lot = await Saleable(db).Include(o => o.ProductBatch).SingleOrDefaultAsync(o => o.ProductBatchId == selected.BatchId, ct)
                     ?? throw new ConflictException("Một lô đã hết khả dụng, hết hạn hoặc ngừng bán. Vui lòng chọn lại lô.");
-                var available = stock.Sum(i => i.QuantityOnHand - i.ReservedQuantity);
+                var available = stock.Sum(i => i.QuantityOnHand - i.ReservedQuantity - i.QuarantinedQuantity);
                 if (lot.PricePer100Kg != selected.ExpectedPricePer100Kg || available != selected.ExpectedWeightKg)
                     throw new ConflictException($"Giá hoặc khối lượng lô {lot.ProductBatch.BatchCode} đã thay đổi. Vui lòng tải lại danh sách.");
                 if (selected.RequestedWeightKg is not { } requested || !WeightPurchasePolicy.ValidQuantity(requested, available))
@@ -230,7 +230,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
                 var remaining = requested;
                 foreach (var position in stock)
                 {
-                    var take = Math.Min(remaining, position.QuantityOnHand - position.ReservedQuantity);
+                    var take = Math.Min(remaining, position.QuantityOnHand - position.ReservedQuantity - position.QuarantinedQuantity);
                     if (take <= 0) continue;
                     line.InventoryReservations.Add(new InventoryReservation { InventoryId = position.InventoryId,
                         ReservedQuantity = take, PickedQuantity = 0, ReservationStatus = "RESERVED", ReservedAt = now.UtcDateTime });
@@ -325,7 +325,7 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
     private static async Task<bool> CanReceiveAsync(AppDbContext db, PurchaseOrder order, CancellationToken ct)
     {
         if (order.OrderStatus is not ("ISSUED" or "DISPATCHED" or DeliveryRefusalRules.PartialStatus) || order.ReceivedAt is not null) return false;
-        var lines = db.OrderDetails.Where(l => l.PurchaseOrderId == order.PurchaseOrderId
+        var lines = db.OrderDetails.Where(l => !l.IsCancelled && l.PurchaseOrderId == order.PurchaseOrderId
             && !db.OrderDeliveryRefusalLots.Any(r => r.OrderDetailId == l.OrderDetailId));
         return await lines.AnyAsync(ct) && !await lines.AnyAsync(l => l.ApprovedWeightKg <= 0
             || l.ApprovedWeightKg != l.RequestedWeightKg && !db.OrderAmendments.Any(a => a.OrderDetailId == l.OrderDetailId && a.EffectiveWeightKg == l.ApprovedWeightKg && a.EffectiveWholeLotPrice == l.UnitPrice)

@@ -105,7 +105,7 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
                 var stock = allocations[group.First().ReservationId].Inventory;
                 stock.QuantityOnHand -= group.Sum(l => l.WeightInKg); stock.LastUpdatedAt = now;
             }
-            var orderLines = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId)
+            var orderLines = await db.OrderDetails.AsNoTracking().Where(l => l.PurchaseOrderId == orderId && !l.IsCancelled)
                 .Select(l => new { l.ApprovedWeightKg, Issued = l.GoodsIssueDetails.Where(d => d.GoodsIssue.IssueStatus == "COMMITTED").Sum(d => (decimal?)d.WeightInKg) ?? 0 }).ToListAsync(ct);
             order.OrderStatus = orderLines.Count > 0 && orderLines.All(l => l.Issued == l.ApprovedWeightKg) ? "ISSUED" : "PARTIALLY_ISSUED";
             order.UpdatedAt = now;
@@ -174,13 +174,13 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
     {
         GoodsIssueRules.Draft(DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), null, null, lines);
         if (order.PurchasingPolicy == SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version) {
-            var expectedLines = await db.OrderDetails.Where(l => l.PurchaseOrderId == order.PurchaseOrderId).Select(l => l.OrderDetailId).OrderBy(id => id).ToArrayAsync(ct);
+            var expectedLines = await db.OrderDetails.Where(l => l.PurchaseOrderId == order.PurchaseOrderId && !l.IsCancelled).Select(l => l.OrderDetailId).OrderBy(id => id).ToArrayAsync(ct);
             var selectedLines = lines.Where(l => allocations.ContainsKey(l.ReservationId)).Select(l => allocations[l.ReservationId].OrderDetailId).Distinct().Order().ToArray();
             if (!selectedLines.SequenceEqual(expectedLines)) throw new ConflictException("Đơn mua theo kg phải xuất đủ các dòng đã thỏa thuận cùng một lần. Vui lòng soạn đủ toàn đơn.");
         }
         foreach (var line in lines)
         {
-            if (!allocations.TryGetValue(line.ReservationId, out var r) || r.OrderDetail.PurchaseOrderId != order.PurchaseOrderId)
+            if (!allocations.TryGetValue(line.ReservationId, out var r) || r.OrderDetail.IsCancelled || r.OrderDetail.PurchaseOrderId != order.PurchaseOrderId)
                 throw new ConflictException("Phần giữ hàng không thuộc đơn đã chọn.");
             if (r.OrderDetail.CropTypeId != r.Inventory.ProductBatch.CropTypeId
                 || (r.OrderDetail.RequestedProductBatchId is { } selected && selected != r.Inventory.ProductBatchId))

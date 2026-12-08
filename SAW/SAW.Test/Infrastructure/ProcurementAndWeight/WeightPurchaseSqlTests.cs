@@ -110,8 +110,12 @@ public sealed partial class WeightPurchaseSqlTests(StockAdjustmentSqlFixture fix
     private async Task Pick(long order)
     {
         var repo=new PickingRepository(Options,accessor);var detail=await repo.GetAsync(order,default);
-        foreach(var line in detail.Lines)foreach(var reservation in line.Reservations.Where(r=>r.Status=="RESERVED"))
-            await repo.ConfirmAsync(order,new(Guid.NewGuid(),reservation.Id,line.Id,reservation.InventoryId,reservation.ProductBatchId,reservation.ReservedQuantityKg,0,"Isolated pick"),F.ActorId,default);
+        foreach(var line in detail.Lines) {
+            var reservation=line.Reservations.FirstOrDefault(r=>r.Status is "RESERVED" or "PARTIALLY_PICKED");
+            if(reservation==null)continue;
+            await repo.ConfirmAsync(order,new(Guid.NewGuid(),reservation.Id,line.Id,reservation.InventoryId,reservation.ProductBatchId,
+                line.ReservedWeightKg-line.PickedWeightKg,line.PickedWeightKg,"Isolated complete line pick"),F.ActorId,default);
+        }
     }
     [ReceivingSqlFact]
     public async Task Issuing_100_of_112_keeps_remaining_12_and_other_buyers_reservation_intact()
