@@ -75,16 +75,30 @@ public sealed record WarehouseSaleOfferItem(
     string? IneligibilityReason,
     DateTime? UpdatedAt,
     bool IsSold = false,
-    bool IsPendingApproval = false, bool RequiresRepricing = false, string? PublicationSnapshot = null);
+    bool IsPendingApproval = false, bool RequiresRepricing = false, string? PublicationSnapshot = null)
+{
+    public decimal? PricePer100Kg { get; init; }
+    public string PricingMode { get; init; } = "LEGACY_WHOLE_LOT";
+    public decimal OnHandWeightKg { get; init; }
+    public decimal ReservedWeightKg { get; init; }
+    public decimal IssuedWeightKg { get; init; }
+}
 
 public sealed record WarehouseSaleOfferPage(
     IReadOnlyList<WarehouseSaleOfferItem> Items, int TotalCount, int Page, int PageSize);
 
-public sealed record WarehouseSaleOfferUpdateRequest(decimal WholeLotPrice, bool IsPublished, string? ExpectedSnapshot = null);
+public sealed record WarehouseSaleOfferUpdateRequest(decimal WholeLotPrice, bool IsPublished, string? ExpectedSnapshot = null)
+{
+    public decimal? PricePer100Kg { get; init; }
+}
 
 public sealed record WarehouseDistributorOrderLine(
     long OrderDetailId, string ProductName, string? BatchCode, decimal RequestedWeightKg,
-    decimal AvailableWeightKg, decimal UnitPrice, decimal ApprovedWeightKg, bool StockAvailable);
+    decimal AvailableWeightKg, decimal UnitPrice, decimal ApprovedWeightKg, bool StockAvailable)
+{
+    public decimal? AgreedPricePer100Kg { get; init; }
+    public decimal ReservedWeightKg { get; init; }
+}
 
 public sealed record WarehouseDistributorOrderSummary(
     long Id, string OrderCode, string Status, string DistributorName, int LineCount,

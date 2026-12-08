@@ -51,7 +51,7 @@ public sealed class DeliveryRefusalSqlTests(DistributorSqlFixture fixture) : ICl
             ReceivedAt = status == "DELIVERED" ? DateTime.UtcNow.AddMinutes(-1) : null,
             ReceivedByAccountId = status == "DELIVERED" ? buyer : null };
         var issue = new GoodsIssue { PurchaseOrder = order, IssueCode = Guid.NewGuid().ToString("N"), OperationAccountId = F.ActorId,
-            IssueStatus = committed ? "COMMITTED" : "DRAFT", IssuedAt = DateTime.UtcNow };
+            IssueStatus = "DRAFT", IssuedAt = DateTime.UtcNow };
         foreach (var batch in batches)
         {
             db.Attach(batch); batch.BatchStatus = "ISSUED";
@@ -66,6 +66,7 @@ public sealed class DeliveryRefusalSqlTests(DistributorSqlFixture fixture) : ICl
             db.BatchSaleOffers.Add(new BatchSaleOffer { ProductBatchId = batch.ProductBatchId, WholeLotPrice = 1500000, IsPublished = false, UpdatedAt = DateTime.UtcNow });
         }
         await db.SaveChangesAsync();
+        if (committed) { issue.IssueStatus = "COMMITTED"; issue.CommittedAt = DateTime.UtcNow; await db.SaveChangesAsync(); }
         selectedBatches = batches.Select(b => b.ProductBatchId).ToArray();
         return order.PurchaseOrderId;
     }

@@ -5,6 +5,8 @@ public class PurchaseOrder
     public long PurchaseOrderId { get; set; }
     public string OrderCode { get; set; } = default!;
     public Guid? RequestId { get; set; }
+    public string PurchasingPolicy { get; set; } = "LEGACY_WHOLE_LOT";
+    public string? RequestPayloadHash { get; set; }
     public int DistributorId { get; set; }
 
     public string OrderStatus { get; set; } = "PENDING";

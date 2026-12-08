@@ -114,7 +114,7 @@ public sealed class AuthCommandService(
             var verificationToken = tokenService.CreateOpaqueToken();
             repository.AddEmailVerificationToken(new EmailVerificationToken
             {
-                AccountId = account.AccountId, TokenHash = tokenService.HashToken(verificationToken),
+                AccountId = account.AccountId, EmailSnapshot = account.Email, TokenHash = tokenService.HashToken(verificationToken),
                 CreatedAt = now, ExpiresAt = now.AddHours(24)
             });
             await repository.SaveChangesAsync(cancellationToken);
@@ -216,6 +216,7 @@ public sealed class AuthCommandService(
         {
             AccountId = account.AccountId,
             TokenHash = tokenService.HashToken(rawVerificationToken),
+            EmailSnapshot = account.Email,
             CreatedAt = now,
             ExpiresAt = now.AddHours(24)
         });
@@ -231,6 +232,8 @@ public sealed class AuthCommandService(
             tokenService.HashToken(request.Token), cancellationToken);
         if (verificationToken is null || verificationToken.ExpiresAt <= now)
             throw new BadRequestException("Verification link is invalid or has expired.");
+        if (verificationToken.EmailSnapshot != null && !string.Equals(verificationToken.EmailSnapshot, verificationToken.Account.Email, StringComparison.OrdinalIgnoreCase))
+            throw new BadRequestException("Email tài khoản đã thay đổi; cần yêu cầu liên kết xác thực mới.");
         if (verificationToken.UsedAt is not null)
         {
             if (verificationToken.Account.AccountStatus == "ACTIVE") return;

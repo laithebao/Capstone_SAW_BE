@@ -23,9 +23,11 @@ public sealed class DistributorOrderService(IDistributorOrderRepository reposito
     public static CreateDistributorOrderRequest ValidateCreate(CreateDistributorOrderRequest request, DateOnly today)
     {
         if (request.RequestId == Guid.Empty || request.Lots is null || request.Lots.Count is < 1 or > 20
-            || request.Lots.Any(l => l is null || l.BatchId <= 0 || l.ExpectedPrice <= 0 || l.ExpectedWeightKg <= 0)
+            || request.AcceptedPolicyVersion != WeightPurchasePolicy.Version
+            || request.Lots.Any(l => l is null || l.BatchId <= 0 || l.ExpectedPricePer100Kg is null or <= 0 || l.ExpectedWeightKg <= 0
+                || l.RequestedWeightKg is not { } kg || !WeightPurchasePolicy.ValidQuantity(kg, l.ExpectedWeightKg))
             || request.Lots.Select(l => l.BatchId).Distinct().Count() != request.Lots.Count)
-            throw new BadRequestException("Chọn từ 1 đến 20 lô khác nhau để đặt mua nguyên lô.");
+            throw new BadRequestException("Chọn từ 1 đến 20 lô, khối lượng theo bước 100 kg hoặc MAX và chấp thuận chính sách đặt hàng.");
         var address = request.DeliveryAddress?.Trim();
         var phone = request.ContactPhone?.Trim();
         var note = request.Note?.Trim();

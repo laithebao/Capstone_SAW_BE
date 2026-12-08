@@ -18,6 +18,8 @@ public class OrderDetail
     public decimal PickedWeightKg { get; set; }
 
     public decimal UnitPrice { get; set; }
+    public decimal? AgreedPricePer100Kg { get; set; }
+    public decimal? OriginalAgreedWeightKg { get; set; }
     public decimal TaxAmount { get; set; }
 
     // Computed columns — read-only

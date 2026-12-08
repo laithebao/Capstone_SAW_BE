@@ -53,6 +53,7 @@ public sealed class ProductBatchVerificationRepository(
                     b.VerifiedWeightInKg == null);
                 if (details is not null)
                 {
+                    await SAW.Infrastructure.Contracts.ProcurementFulfillment.ValidateAsync(dbContext, prior, details.VerifiedWeightInKg, true, cancellationToken);
                     affected = await candidates.ExecuteUpdateAsync(setters => setters
                         .SetProperty(b => b.VerifiedQuantity, details.VerifiedQuantity)
                         .SetProperty(b => b.VerifiedWeightInKg, details.VerifiedWeightInKg)
@@ -154,6 +155,7 @@ public sealed class ProductBatchVerificationRepository(
             }
 
             // UpdatedAt is datetime2(0) in the existing DB. Advance the stored second
+            await SAW.Infrastructure.Contracts.ProcurementFulfillment.ValidateAsync(dbContext, current, details.VerifiedWeightInKg, true, cancellationToken);
             // so another staff member cannot reuse an old concurrency token.
             var utcNow = DateTime.UtcNow;
             var nextUpdatedAt = new DateTime(

@@ -113,7 +113,8 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
             foreach (var batchId in lines.Select(l => allocations[l.ReservationId].Inventory.ProductBatchId).Distinct().Order())
             {
                 var batch = db.ProductBatches.Local.Single(b => b.ProductBatchId == batchId);
-                batch.BatchStatus = await db.Inventories.Where(i => i.ProductBatchId == batchId).SumAsync(i => i.QuantityOnHand, ct) == 0 ? "ISSUED" : "PARTIALLY_ISSUED";
+                batch.BatchStatus = await db.Inventories.Where(i => i.ProductBatchId == batchId).SumAsync(i => i.QuantityOnHand, ct) == 0 ? "ISSUED"
+                    : order.PurchasingPolicy == SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version ? "IN_STOCK" : "PARTIALLY_ISSUED";
                 batch.UpdatedAt = now;
             }
             var inventoryIds = allocations.Values.Select(r => r.InventoryId).Distinct().ToArray();
@@ -172,6 +173,11 @@ public sealed partial class GoodsIssueRepository(DbContextOptions<AppDbContext> 
         Dictionary<long, InventoryReservation> allocations, CancellationToken ct)
     {
         GoodsIssueRules.Draft(DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), null, null, lines);
+        if (order.PurchasingPolicy == SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version) {
+            var expectedLines = await db.OrderDetails.Where(l => l.PurchaseOrderId == order.PurchaseOrderId).Select(l => l.OrderDetailId).OrderBy(id => id).ToArrayAsync(ct);
+            var selectedLines = lines.Where(l => allocations.ContainsKey(l.ReservationId)).Select(l => allocations[l.ReservationId].OrderDetailId).Distinct().Order().ToArray();
+            if (!selectedLines.SequenceEqual(expectedLines)) throw new ConflictException("Đơn mua theo kg phải xuất đủ các dòng đã thỏa thuận cùng một lần. Vui lòng soạn đủ toàn đơn.");
+        }
         foreach (var line in lines)
         {
             if (!allocations.TryGetValue(line.ReservationId, out var r) || r.OrderDetail.PurchaseOrderId != order.PurchaseOrderId)

@@ -57,6 +57,22 @@ public sealed partial class StockAdjustmentRepository
                 .SingleOrDefaultAsync(r => r.StockAdjustmentId == id, ct);
             var reviewScope = resolution == null ? new List<StockAdjustmentResolution>() : await CountScopeAsync(db, resolution, ct);
             if (resolution?.CoordinatingStockAdjustmentId is { } parentId && parentId != id) throw new ConflictException("Cần xử lý nhóm kiểm đếm tại phiếu #" + parentId);
+            if (before.UsesWeightPolicy) {
+                if (request.Decision == "APPROVE") {
+                    if (!before.CanApprove) throw new ConflictException(before.ApprovalLockReason!);
+                    await ApplyWeightLossAsync(db, a, batch, stock, resolution, actorId, ct);
+                } else if (resolution != null) {
+                    resolution.State = "REJECTED_HELD"; resolution.Version++; resolution.UpdatedAt = DateTime.UtcNow;
+                }
+                a.AdjustmentStatus = request.Decision == "APPROVE" ? "APPROVED" : "REJECTED";
+                a.ReviewedByAccountId = actorId; a.ReviewedAt = DateTime.UtcNow; a.ReviewNote = request.ReviewNote;
+                if (resolution != null) resolution.ResolutionReason = request.ReviewNote;
+                db.AuditLogs.Add(new AuditLog { AccountId = actorId, EntityName = "STOCK_ADJUSTMENT", EntityId = id.ToString(),
+                    ActionType = "REVIEW_STOCK_ADJUSTMENT", CreatedAt = DateTime.UtcNow, OldDataJson = JsonSerializer.Serialize(before),
+                    NewDataJson = JsonSerializer.Serialize(new ReviewReceipt(request.RequestId, payload, id, request.Decision, before.WeightImpacts)),
+                    Description = "Quyết định kiểm đếm theo chính sách mua theo kg. " + request.ReviewNote });
+                await db.SaveChangesAsync(ct); return true;
+            }
             if (resolution != null && request.Decision == "APPROVE") {
                 foreach (var member in reviewScope) await EnsureResolutionEvidenceAsync(db, member, ct);
                 if (resolution.PurchaseOrderId != null && a.RequestKind == "COUNT") {

@@ -2,6 +2,7 @@ namespace SAW.Domain.Entities;
 
 public class InventoryReservation
 {
+    public long PickingHistoryBaselineId { get; set; }
     public long InventoryReservationId { get; set; }
 
     public long OrderDetailId { get; set; }

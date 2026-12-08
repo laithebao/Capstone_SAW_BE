@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using SAW.Infrastructure.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,8 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
     {
         var contract = await db.SupplyContracts.SingleOrDefaultAsync(x => x.SupplyContractId == id && x.WarehouseManagerAccountId == warehouseManagerAccountId, ct)
             ?? throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền đính kèm file.");
+        if (contract.ContractMode == "PREHARVEST_V2")
+            throw new ConflictException("Nội dung xác nhận OTP là bản hợp đồng bất biến. Hợp đồng mới không cho thay hoặc gắn tài liệu ngoài phiên bản đã xác nhận; dùng hồ sơ bằng chứng riêng khi báo cáo sự cố.");
         Directory.CreateDirectory(AttachmentRoot);
         var storageName = $"{Guid.NewGuid():N}{Path.GetExtension(attachment.FileName).ToLowerInvariant()}";
         await File.WriteAllBytesAsync(Path.Combine(AttachmentRoot, storageName), attachment.Content, ct);
@@ -93,15 +96,16 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 (x.ContractStatus == "APPROVED" || x.ContractStatus == "CANCELLATION_REJECTED")
                     && x.StartDate <= today
                     && x.EndDate >= today
-                    && !db.SupplyContracts.Any(newer =>
+                    && (x.ContractMode == "PREHARVEST_V2" || !db.SupplyContracts.Any(newer =>
                         newer.SupplierId == x.SupplierId
+                        && newer.ContractMode == "LEGACY_PERIODIC"
                         && newer.CropTypeId == x.CropTypeId
                         && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                         && newer.StartDate <= today
                         && newer.EndDate >= today
                         && (newer.CreatedAt > x.CreatedAt
                             || (newer.CreatedAt == x.CreatedAt
-                                && newer.SupplyContractId > x.SupplyContractId)))))
+                                && newer.SupplyContractId > x.SupplyContractId))))) { ContractMode = x.ContractMode })
             .ToListAsync(ct);
         return new SupplyContractPage(items, total, query.Page, query.PageSize);
     }
@@ -148,8 +152,23 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
 
         var missedDueDate = await FindLatestMissedDeliveryDueDateAsync(id, detail.Status,
             detail.DeliveryQuantityKg, detail.StartDate, detail.EndDate, detail.DeliveryPeriod, ct);
+        var contractData = await db.SupplyContracts.AsNoTracking().SingleAsync(x => x.SupplyContractId == id, ct);
+        var terms = contractData.ProcurementTermsJson is null ? null : JsonSerializer.Deserialize<ProcurementTerms>(contractData.ProcurementTermsJson);
+        var received = await db.GoodsReceipts.Where(r => r.ProductBatch.SupplyContractId == id && r.ReceiptStatus == "COMMITTED").SumAsync(r => (decimal?)r.WeightInKg, ct) ?? 0m;
+        var waived = await db.ContractIssueRequests.Where(r => r.SupplyContractId == id && r.State == "APPROVED" && r.WaiveShortfall == true)
+            .OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0m;
         return detail with
         {
+            ContractMode = contractData.ContractMode, Procurement = terms, ReceivedQuantityKg = received, WaivedQuantityKg = waived,
+            SupplyObligationComplete = terms is not null && received > 0m
+                && (waived > 0m ? received >= contractData.DeliveryQuantityKg - waived : received >= contractData.DeliveryQuantityKg * (100m - terms.QuantityTolerancePercent) / 100m),
+            Confirmations = await (from confirmation in db.ContractConfirmations
+                join revision in db.SupplyContractRevisions on confirmation.ContractRevisionId equals revision.Id
+                where confirmation.SupplyContractId == id
+                orderby confirmation.ConfirmedAt
+                select new ContractConfirmationInfo(confirmation.PartyType, confirmation.ConfirmerName,
+                    confirmation.RepresentativeCapacity, confirmation.AuthorityBasis,
+                    confirmation.VerifiedEmail, confirmation.Method, confirmation.ContentHash, revision.Revision, confirmation.ConfirmedAt)).ToListAsync(ct),
             DocumentContent = await db.SupplyContractRevisions.Where(x => x.SupplyContractId == id && x.Revision == detail.Revision).Select(x => x.Content).SingleOrDefaultAsync(ct),
             DocumentHash = await db.SupplyContractRevisions.Where(x => x.SupplyContractId == id && x.Revision == detail.Revision).Select(x => x.ContentHash).SingleOrDefaultAsync(ct),
             DocumentSentAt = await db.SupplyContractRevisions.Where(x => x.SupplyContractId == id && x.Revision == detail.Revision).Select(x => (DateTime?)x.SentAt).SingleOrDefaultAsync(ct),
@@ -206,16 +225,18 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 x.UnitPriceVndPerKg,
                 x.StartDate,
                 x.EndDate,
+                x.ContractMode,
+                x.ExpectedDeliveryDate,
                 x.CreatedAt
             })
             .ToListAsync(ct);
 
-        contracts = contracts
+        contracts = contracts.Where(c => c.ContractMode == "PREHARVEST_V2").Concat(contracts.Where(c => c.ContractMode != "PREHARVEST_V2")
             .GroupBy(contract => contract.CropTypeId)
             .Select(group => group
                 .OrderByDescending(contract => contract.CreatedAt)
                 .ThenByDescending(contract => contract.SupplyContractId)
-                .First())
+                .First()))
             .Where(contract => contract.StartDate <= expectedDeliveryDate
                 && contract.EndDate >= expectedDeliveryDate)
             .ToList();
@@ -233,6 +254,10 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
             var delivered = allocations.Sum(x => x.DeliveredQuantityKg);
             var pending = allocations.Sum(x => x.PendingQuantityKg);
             var used = delivered + pending;
+            var singleBatch = contract.ContractMode == "PREHARVEST_V2" && await db.ProductBatches.AnyAsync(b => b.SupplyContractId == contract.SupplyContractId
+                && b.BatchStatus != "CANCELLED" && b.BatchStatus != "REJECTED" && b.BatchStatus != "DELETED", ct);
+            var waived = contract.ContractMode == "PREHARVEST_V2" ? await db.ContractIssueRequests.Where(r => r.SupplyContractId == contract.SupplyContractId && r.State == "APPROVED" && r.WaiveShortfall == true)
+                .OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0 : 0;
             result.Add(new SupplyContractBatchOption(
                 contract.SupplyContractId,
                 contract.ContractCode,
@@ -251,7 +276,10 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
             {
                 DeliveredQuantityKg = delivered,
                 PendingQuantityKg = pending,
-                OutstandingQuantityKg = Math.Max(0m, contract.DeliveryQuantityKg - delivered)
+                OutstandingQuantityKg = Math.Max(0m, contract.DeliveryQuantityKg - delivered - waived),
+                ContractMode = contract.ContractMode, WaivedQuantityKg = waived, ExpectedDeliveryDate = contract.ExpectedDeliveryDate,
+                CanDeclare = !singleBatch && contract.DeliveryQuantityKg > delivered + waived,
+                DeclarationLockReason = singleBatch ? "Hợp đồng thu mua một lần đã có lô đang xử lý hoặc đã nhập kho. Không chia cam kết thành nhiều lô." : null
             });
         }
         return result;
@@ -260,6 +288,15 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
     public async Task<SupplyContractDetail> CreateAsync(
         int warehouseManagerAccountId, CreateSupplyContractRequest request, CancellationToken ct)
     {
+        Account? buyerAccount = null;
+        if (request.Procurement is not null)
+        {
+            buyerAccount = await db.Accounts.SingleOrDefaultAsync(a => a.AccountId == warehouseManagerAccountId
+                && a.AccountStatus == "ACTIVE" && a.Role.IsActive && a.Role.RoleCode == "WAREHOUSE_MANAGER", ct) ?? throw new ForbiddenException();
+            request.Procurement.Validate(request.StartDate, request.EndDate);
+            var supplier = await db.Suppliers.SingleOrDefaultAsync(s => s.SupplierId == request.SupplierId, ct) ?? throw new NotFoundException("Không tìm thấy nhà cung cấp.");
+            PreharvestDocument.ValidateParties(configuration, supplier, buyerAccount);
+        }
         var supplierExists = await db.Suppliers.AsNoTracking().AnyAsync(x =>
             x.SupplierId == request.SupplierId
             && x.ProfileStatus == "ACTIVE"
@@ -274,6 +311,10 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
 
         var contract = new SupplyContract
         {
+            ContractMode = request.Procurement is null ? "LEGACY_PERIODIC" : "PREHARVEST_V2",
+            ProcurementTermsJson = request.Procurement is null ? null : JsonSerializer.Serialize(request.Procurement),
+            ExpectedHarvestDate = request.Procurement?.ExpectedHarvestDate,
+            ExpectedDeliveryDate = request.Procurement?.ExpectedDeliveryDate,
             ContractCode = $"HD-{DateTime.UtcNow.AddHours(7):yyyyMMdd}-{Guid.NewGuid():N}"[..20].ToUpperInvariant(),
             WarehouseManagerAccountId = warehouseManagerAccountId,
             SupplierId = request.SupplierId,
@@ -284,13 +325,13 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
             StartDate = request.StartDate,
             EndDate = request.EndDate,
             Terms = request.Terms,
-            ContractStatus = "PENDING_SUPPLIER",
+            ContractStatus = request.Procurement is null ? "PENDING_SUPPLIER" : "PENDING_WAREHOUSE",
             Revision = 1,
             CreatedAt = DateTime.UtcNow
         };
         db.SupplyContracts.Add(contract);
         db.SupplyContractRevisions.Add(ContractDocument.Build(contract,
-            await db.Suppliers.FindAsync([contract.SupplierId], ct), await db.CropTypes.FindAsync([contract.CropTypeId], ct), configuration));
+            await db.Suppliers.FindAsync([contract.SupplierId], ct), await db.CropTypes.FindAsync([contract.CropTypeId], ct), configuration, buyerAccount));
         await db.SaveChangesAsync(ct);
         return await GetAsync(warehouseManagerAccountId, "WAREHOUSE_MANAGER", contract.SupplyContractId, ct);
     }
@@ -308,6 +349,15 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 ?? throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền cập nhật hợp đồng này.");
             if (contract.WarehouseManagerAccountId != warehouseManagerAccountId)
                 throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền cập nhật hợp đồng này.");
+            Account? buyerAccount = null;
+            if (request.Procurement is not null)
+            {
+                buyerAccount = await db.Accounts.SingleOrDefaultAsync(a => a.AccountId == warehouseManagerAccountId
+                    && a.AccountStatus == "ACTIVE" && a.Role.IsActive && a.Role.RoleCode == "WAREHOUSE_MANAGER", ct) ?? throw new ForbiddenException();
+                PreharvestDocument.ValidateParties(configuration, await db.Suppliers.FindAsync([contract.SupplierId], ct) ?? throw new NotFoundException("Không tìm thấy nhà cung cấp của hợp đồng."), buyerAccount);
+            }
+            if ((contract.ContractMode == "PREHARVEST_V2") != (request.DeliveryPeriod == "ONCE" && request.Procurement is not null))
+                throw new ConflictException("Không được đổi mô hình của hợp đồng đã tạo. Hãy tạo hợp đồng mới phù hợp.");
             if (contract.ContractStatus is "APPROVED" or "CANCELLATION_REJECTED" or "CANCELLATION_REQUESTED" or "PENDING_ADMIN_CANCELLATION" or "CANCELLED")
                 throw new ConflictException("Hợp đồng đã được Admin duyệt hoặc đang xử lý hủy nên không thể cập nhật.");
 
@@ -347,8 +397,16 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
             contract.StartDate = request.StartDate;
             contract.EndDate = request.EndDate;
             contract.Terms = request.Terms;
+            if (contract.ContractMode == "PREHARVEST_V2")
+            {
+                contract.ProcurementTermsJson = JsonSerializer.Serialize(request.Procurement);
+                contract.ExpectedHarvestDate = request.Procurement!.ExpectedHarvestDate;
+                contract.ExpectedDeliveryDate = request.Procurement.ExpectedDeliveryDate;
+            }
+            await db.ContractOtpChallenges.Where(c => c.SupplyContractId == id && c.ConsumedAt == null && c.InvalidatedAt == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.InvalidatedAt, DateTime.UtcNow), ct);
             contract.Revision += 1;
-            contract.ContractStatus = "PENDING_SUPPLIER";
+            contract.ContractStatus = contract.ContractMode == "PREHARVEST_V2" ? "PENDING_WAREHOUSE" : "PENDING_SUPPLIER";
             contract.SupplierRespondedAt = null;
             contract.SupplierRejectionReason = null;
             contract.AdminAccountId = null;
@@ -361,7 +419,7 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
             contract.UpdatedAt = DateTime.UtcNow;
 
             db.SupplyContractRevisions.Add(ContractDocument.Build(contract,
-                await db.Suppliers.FindAsync([contract.SupplierId], ct), await db.CropTypes.FindAsync([contract.CropTypeId], ct), configuration));
+                await db.Suppliers.FindAsync([contract.SupplierId], ct), await db.CropTypes.FindAsync([contract.CropTypeId], ct), configuration, buyerAccount));
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return await GetAsync(warehouseManagerAccountId, "WAREHOUSE_MANAGER", id, ct);
@@ -411,6 +469,8 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền hủy hợp đồng này.");
             if (contract.ContractStatus is "APPROVED" or "CANCELLATION_REJECTED")
             {
+                if (contract.ContractMode == "PREHARVEST_V2")
+                    throw new ConflictException("Hợp đồng thu mua trước vụ không tự chấm dứt vì thiếu sản lượng hoặc quá hạn. Cần báo cáo sự cố, làm việc với nhà cung cấp và dùng quy trình đề nghị chấm dứt có phê duyệt.");
                 var missedDueDate = await FindLatestMissedDeliveryDueDateAsync(
                     id, contract.ContractStatus, contract.DeliveryQuantityKg, contract.StartDate, contract.EndDate,
                     contract.DeliveryPeriod, ct);
@@ -510,13 +570,27 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
         return await strategy.ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var query = db.SupplyContracts.AsQueryable();
+            db.ChangeTracker.Clear();
+            if (!await db.Accounts.AnyAsync(a => a.AccountId == actorAccountId && a.AccountStatus == "ACTIVE" && a.Role.IsActive && a.Role.RoleCode == actorRole, ct))
+                throw new ForbiddenException("Tài khoản không còn quyền xử lý hợp đồng.");
+            var query = db.SupplyContracts.FromSqlInterpolated($"SELECT * FROM SUPPLY_CONTRACT WITH (UPDLOCK,HOLDLOCK) WHERE SupplyContractID={id}").AsQueryable();
             if (actorRole == "SUPPLIER")
                 query = query.Where(x => x.Supplier.AccountId == actorAccountId);
             var contract = await query.SingleOrDefaultAsync(x => x.SupplyContractId == id, ct)
                 ?? throw new NotFoundException("Không tìm thấy hợp đồng hoặc bạn không có quyền xử lý hợp đồng này.");
             if (contract.ContractStatus != expectedStatus)
                 throw new ConflictException("Hợp đồng đã được xử lý hoặc không còn ở trạng thái phù hợp.");
+            if (contract.ContractMode == "PREHARVEST_V2" && nextStatus == "PENDING_ADMIN")
+                throw new ConflictException("Hợp đồng mới cần được xác nhận bằng Email OTP.");
+            if (contract.ContractMode == "PREHARVEST_V2" && nextStatus == "APPROVED")
+            {
+                var revision = await db.SupplyContractRevisions.SingleAsync(r => r.SupplyContractId == id && r.Revision == contract.Revision, ct);
+                if (!ContractConsentService.HasValidHash(revision)
+                    || !await db.ContractConfirmations.AnyAsync(c => c.ContractRevisionId == revision.Id && c.ContentHash == revision.ContentHash && c.PartyType == "BUYER" && c.AccountId == contract.WarehouseManagerAccountId, ct)
+                    || !await db.ContractConfirmations.AnyAsync(c => c.ContractRevisionId == revision.Id && c.ContentHash == revision.ContentHash && c.PartyType == "SUPPLIER"
+                        && db.Suppliers.Any(s => s.SupplierId == contract.SupplierId && s.AccountId == c.AccountId), ct))
+                    throw new ConflictException("Phải có xác nhận điện tử hợp lệ của cả hai bên trên cùng phiên bản hợp đồng.");
+            }
 
             var now = DateTime.UtcNow;
             contract.ContractStatus = nextStatus;
@@ -542,7 +616,7 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
     private IQueryable<SupplyContract> VisibleContracts(int actorAccountId, string actorRole) => actorRole switch
     {
         "WAREHOUSE_MANAGER" => db.SupplyContracts.Where(x => x.WarehouseManagerAccountId == actorAccountId),
-        "SUPPLIER" => db.SupplyContracts.Where(x => x.Supplier.AccountId == actorAccountId),
+        "SUPPLIER" => db.SupplyContracts.Where(x => x.Supplier.AccountId == actorAccountId && x.ContractStatus != "PENDING_WAREHOUSE"),
         "ADMINISTRATOR" => db.SupplyContracts,
         _ => throw new ForbiddenException()
     };
@@ -552,6 +626,16 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
         string deliveryPeriod, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var procurementContract = await db.SupplyContracts.AsNoTracking().SingleOrDefaultAsync(c => c.SupplyContractId == id && c.ContractMode == "PREHARVEST_V2", ct);
+        if (procurementContract is not null)
+        {
+            if (procurementContract.EndDate >= today || status is not ("APPROVED" or "CANCELLATION_REJECTED")) return null;
+            var terms = JsonSerializer.Deserialize<ProcurementTerms>(procurementContract.ProcurementTermsJson!)!;
+            var received = await db.GoodsReceipts.Where(r => r.ProductBatch.SupplyContractId == id && r.ReceiptStatus == "COMMITTED").SumAsync(r => (decimal?)r.WeightInKg, ct) ?? 0m;
+            var waived = await db.ContractIssueRequests.Where(r => r.SupplyContractId == id && r.State == "APPROVED" && r.WaiveShortfall == true).OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0m;
+            var complete = received > 0 && (waived > 0 ? received >= deliveryQuantityKg - waived : received >= deliveryQuantityKg * (100m - terms.QuantityTolerancePercent) / 100m);
+            return !complete ? endDate : null;
+        }
         if (status is not ("APPROVED" or "CANCELLATION_REJECTED")
             || startDate >= today)
             return null;

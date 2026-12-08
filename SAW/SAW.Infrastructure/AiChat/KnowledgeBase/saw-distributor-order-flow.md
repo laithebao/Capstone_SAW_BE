@@ -1,51 +1,32 @@
-# Đặt Hàng và Theo Dõi Đơn Hàng — Dành cho Nhà Phân Phối SAW
+﻿# Đặt hàng và theo dõi đơn hàng SAW
 
-## Tôi có thể mua lô hàng bằng cách nào? (Quy trình mua hàng từng bước)
-Nhà phân phối đặt mua lô hàng nông sản trên hệ thống SAW qua các bước cụ thể:
-1. **Xem catalog lô hàng:** Vào trang Catalog để xem danh sách các lô nông sản đang mở bán, lọc theo loại nông sản, hạng chất lượng (A/B/C/D/E), trọng lượng và giá.
-2. **Chọn lô hàng muốn mua:** Nhấp chọn các lô nông sản phù hợp. Mỗi lô được bán theo nguyên lô (hiển thị rõ mã lô BatchCode, trọng lượng kg và giá nguyên lô WholeLotPrice).
-3. **Nhập thông tin nhận hàng tại màn hình Tạo đơn hàng:**
-   - Kiểm tra lại các lô đã chọn và tổng giá trị đơn hàng.
-   - Nhập **Địa chỉ nhận hàng** (bắt buộc).
-   - Nhập **Số điện thoại liên hệ** (bắt buộc, từ 10–30 chữ số).
-   - Chọn **Ngày mong muốn nhận hàng** (tùy chọn đề xuất cho kho) và ghi chú (nếu có).
-4. **Gửi đơn hàng:** Bấm nút **"Gửi đơn chờ duyệt"**. Đơn hàng được tạo thành công với trạng thái `PENDING` (chờ kho duyệt).
-5. **Kho SAW xử lý và giao hàng:** Quản lý kho duyệt đơn (`APPROVED`) → nhân viên kho lấy hàng (`PICKED`) → đóng gói (`PREPARED`) → xuất kho (`ISSUED`) → bàn giao vận chuyển (`DISPATCHED`) → giao đến địa chỉ nhà phân phối (`DELIVERED`).
+## Đơn mua mới theo khối lượng — WEIGHT_V2
 
-## Lưu ý về đặt mua và thanh toán
-- Lô hàng được bán nguyên lô (WholeLotPrice), thanh toán thực hiện theo thỏa thuận thương mại bên ngoài hệ thống.
-- Đơn hàng mới gửi (`PENDING`) đang chờ duyệt, chưa giữ hàng độc quyền cho đến khi quản lý kho xác nhận.
+1. Chọn lô trong danh mục và khối lượng muốn mua. Giá bán được niêm yết bằng VND/100 kg; giá thu mua của hợp đồng nhà cung cấp là VND/kg và là nghiệp vụ riêng.
+2. Khối lượng tối thiểu thông thường là 100 kg, tăng theo bước 100 kg. Có thể chọn MAX để mua toàn bộ phần còn khả dụng của lô, kể cả phần lẻ hoặc dưới 100 kg. Khối lượng tối đa có ba chữ số thập phân.
+3. Kiểm tra giỏ hàng, đơn giá, khối lượng và thành tiền. Khi tồn kho hoặc giá thay đổi, phải kiểm tra và xác nhận lại trước khi gửi.
+4. Điền địa chỉ nhận, số điện thoại, ngày nhận mong muốn và ghi chú. Đọc và xác nhận chính sách xử lý hao hụt của đơn.
+5. Gửi đơn chờ duyệt. Hệ thống kiểm tra giá và tồn kho, đồng thời giữ khối lượng cho đơn PENDING. Nhiều người không thể cùng giữ một phần tồn đã hết. Kho chưa được soạn hoặc xuất đơn chưa duyệt.
+6. Quản lý kho duyệt, nhân viên soạn phần hàng đã giữ cho chính đơn đó và lập phiếu xuất. Đơn WEIGHT_V2 có nhiều dòng được xuất cùng nhau trong một lần; không tự ý thay lô hoặc chia nhỏ nghĩa vụ đã thống nhất.
+7. Nhà phân phối theo dõi đơn và xác nhận nhận hàng hoặc gửi từ chối giao nhận kèm bằng chứng theo quyền và trạng thái của đơn.
 
-## Theo dõi trạng thái đơn hàng
+Thành tiền dòng = khối lượng kg × đơn giá VND/100 kg ÷ 100, làm tròn đến hai chữ số thập phân. Hệ thống lưu đơn giá đã thỏa thuận cho từng dòng. Thay giá mở bán sau đó không tự đổi giá đơn đã đặt. Thanh toán, hoàn tiền và đối soát thực hiện bên ngoài hệ thống; trạng thái giao nhận không chứng minh đã thanh toán.
 
-| Trạng thái | Ý nghĩa |
-|---|---|
-| PENDING | Đơn đang chờ quản lý kho xác nhận duyệt |
-| APPROVED | Kho đã duyệt đơn, đang chuẩn bị hàng |
-| PICKED | Đã lấy hàng từ các vị trí trong kho |
-| PREPARED | Đã đóng gói hoàn tất, sẵn sàng chờ xuất |
-| ISSUED / PARTIALLY_ISSUED | Đã xuất kho (toàn bộ hoặc một phần) |
-| DISPATCHED | Đã bàn giao cho đơn vị vận chuyển giao hàng |
-| DELIVERED | Hàng đã giao thành công đến địa chỉ nhận |
-| REJECTED | Đơn bị từ chối bởi kho (ví dụ: hết hàng hoặc không đủ điều kiện) |
-| CANCELLED | Đơn đã hủy bởi nhà phân phối hoặc quản lý |
+## Khi kiểm đếm phát hiện hao hụt
 
-## Giá lô hàng được tính thế nào?
-Mỗi lô có giá cả lô (WholeLotPrice) dựa trên trọng lượng thực tế (kg) và đơn giá theo chất lượng.
-Hạng chất lượng ảnh hưởng trực tiếp đến giá — lô Hạng A (chất lượng xuất sắc) thường có giá cao hơn lô Hạng B hoặc C cùng loại nông sản.
+Chỉ kiểm đếm được quản lý phê duyệt mới cập nhật tồn và áp dụng xử lý đơn. Phần hàng chưa được đặt bù hao hụt trước, sau đó phân bổ trong cùng lô theo thứ tự đặt hàng và giữ các vị trí đã phân bổ khi còn đáp ứng được.
 
-## Truy xuất nguồn gốc bằng QR Code
-Mỗi sản phẩm hoặc pallet trong lô có QR Code riêng. Quét QR để xem:
-- Lô hàng xuất phát từ vùng trồng nào, nhà cung cấp nào.
-- Ngày thu hoạch, ngày nhập kho.
-- Kết quả kiểm định QC đầy đủ (hạng chất lượng, cảm quan, lab).
-- Lịch sử di chuyển của lô.
+- Nếu đơn vẫn đủ hàng: giữ nguyên nghĩa vụ, không yêu cầu khách chấp nhận giảm lượng.
+- Nếu thiếu dưới 50% so với khối lượng thỏa thuận ban đầu của dòng: khách nhận đề xuất khối lượng thực tế và thành tiền tính lại cùng đơn giá đã chốt. Đơn tạm dừng xử lý để khách chấp nhận hoặc từ chối; kho không tự xác nhận thay khách.
+- Nếu thiếu từ 50%: theo chính sách đã xác nhận lúc đặt, hủy toàn đơn WEIGHT_V2 chưa xuất, gửi lý do và lời xin lỗi, giải phóng phần hàng của chính đơn đó. Đây là chính sách SAW, không phải quy định pháp luật hoặc FAO.
+- Khách từ chối đề xuất cũng hủy toàn đơn chưa xuất. Hàng tốt còn lại không bị tự tiêu hủy; hàng của đơn khác và phần đã xuất không bị giải phóng hoặc hủy theo đơn này.
 
-QR Code là bằng chứng minh bạch về nguồn gốc và chất lượng — nhà phân phối có thể cung cấp cho khách hàng cuối để tăng độ tin cậy.
+Tỷ lệ hao hụt luôn so với khối lượng ban đầu, kể cả sau nhiều lần kiểm đếm. Màn hình chi tiết giữ lịch sử đề xuất và phản hồi. Hủy đơn không tự thực hiện hoàn tiền.
 
-## Tôi có thể hỏi AI điều gì về đơn hàng?
-- Hướng dẫn các bước đặt mua và theo dõi đơn hàng trên hệ thống SAW.
-- Thông tin chi tiết lô hàng theo Mã lô (BatchCode).
-- Kết quả kiểm định QC: hạng chất lượng, cảm quan, kết quả lab.
-- Tư vấn điều kiện bảo quản và vận chuyển phù hợp cho từng loại nông sản.
-- Giải thích ý nghĩa các chỉ số trong báo cáo QC.
+## Lịch sử đơn nguyên lô
+
+Đơn LEGACY_WHOLE_LOT vẫn hiển thị khối lượng và giá nguyên lô đã chốt, không được đổi nhãn thành giá/100 kg. Giá cũ chưa rõ đơn vị không được tự chuyển đổi để mở bán; quản lý phải nhập báo giá mới theo VND/100 kg.
+
+## Truy xuất và quyền riêng tư
+
+QR thuộc lô và tiếp tục dùng khi lô được bán một phần. QR không chứng minh quyền sở hữu, chữ ký số hay thanh toán. Chỉ giải thích thông tin truy xuất mà hệ thống thực sự công bố; không hứa cung cấp toàn bộ hồ sơ QC hoặc thông tin đơn hàng của khách khác. Nhà phân phối chỉ xem và thao tác các đơn thuộc tài khoản của mình.

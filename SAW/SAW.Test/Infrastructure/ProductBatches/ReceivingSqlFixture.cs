@@ -34,6 +34,7 @@ public sealed class ReceivingSqlFixture : IAsyncLifetime
     private readonly string _database = "SAW_UC28_Test_" + Guid.NewGuid().ToString("N");
     public string DeliveryRefusalStoragePath => Path.Combine(Path.GetTempPath(), _database + "-DeliveryRefusals");
     public string SupplierStoragePath => Path.Combine(Path.GetTempPath(), _database + "-SupplierFiles");
+    internal Dictionary<string,string> ApiEnvironmentOverrides { get; } = new();
     private string _master = "";
     private bool _created;
     private Process? _api;
@@ -212,9 +213,11 @@ public sealed class ReceivingSqlFixture : IAsyncLifetime
         start.Environment["Qdrant__Endpoint"] = "";
         start.Environment["DeliveryRefusalFiles__StoragePath"] = DeliveryRefusalStoragePath;
         start.Environment["SupplierFiles__StoragePath"] = SupplierStoragePath;
+        start.Environment["SupplyContracts__Evidence__RootPath"] = Path.Combine(SupplierStoragePath,"ContractEvidence");
         start.Environment["Jwt__Key"] = JwtKey;
         start.Environment["Jwt__Issuer"] = "uc28-test";
         start.Environment["Jwt__Audience"] = "uc28-test";
+        foreach (var pair in ApiEnvironmentOverrides) start.Environment[pair.Key] = pair.Value;
         _api = Process.Start(start)!;
         _api.OutputDataReceived += (_, e) => CaptureApiLog(e.Data);
         _api.ErrorDataReceived += (_, e) => CaptureApiLog(e.Data);

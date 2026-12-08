@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -53,7 +54,7 @@ public sealed class SupplyContractDeliveryReminderWorker(
         var contracts = await db.SupplyContracts.AsNoTracking()
             .Where(contract => (contract.ContractStatus == "APPROVED" || contract.ContractStatus == "CANCELLATION_REJECTED")
                 && contract.StartDate <= today
-                && contract.EndDate >= today)
+                && (contract.EndDate >= today || contract.ContractMode == "PREHARVEST_V2"))
             .Select(contract => new
             {
                 contract.SupplyContractId,
@@ -64,12 +65,32 @@ public sealed class SupplyContractDeliveryReminderWorker(
                 contract.DeliveryQuantityKg,
                 contract.StartDate,
                 contract.EndDate,
+                contract.ContractMode,
+                contract.ProcurementTermsJson,
+                contract.ExpectedDeliveryDate,
                 contract.DeliveryPeriod
             })
             .ToListAsync(ct);
 
         foreach (var contract in contracts)
         {
+            if (contract.ContractMode == "PREHARVEST_V2") {
+                var dueDate = contract.ExpectedDeliveryDate ?? contract.EndDate;
+                if (dueDate > today.AddDays(7)) continue;
+                var terms = JsonSerializer.Deserialize<ProcurementTerms>(contract.ProcurementTermsJson!)!;
+                var received = await db.GoodsReceipts.Where(r => r.ProductBatch.SupplyContractId == contract.SupplyContractId && r.ReceiptStatus == "COMMITTED")
+                    .SumAsync(r => (decimal?)r.WeightInKg, ct) ?? 0;
+                var waived = await db.ContractIssueRequests.Where(r => r.SupplyContractId == contract.SupplyContractId && r.State == "APPROVED" && r.WaiveShortfall == true)
+                    .OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0;
+                var complete = received > 0 && (waived > 0 ? received >= contract.DeliveryQuantityKg - waived : received >= contract.DeliveryQuantityKg * (100m - terms.QuantityTolerancePercent) / 100m);
+                if (complete) continue;
+                var text = $"Hợp đồng thu mua một lần {contract.ContractCode}: ngày giao dự kiến {dueDate:dd/MM/yyyy}, hạn thực hiện {contract.EndDate:dd/MM/yyyy}. "
+                    + FormatProgress(contract.DeliveryQuantityKg, received, Math.Max(0, contract.DeliveryQuantityKg - received - waived))
+                    + $" Đã miễn có phê duyệt: {waived:0.###} kg. Không chia cam kết thành các kỳ; cần làm việc và báo cáo sự cố nếu không thể giao đúng thỏa thuận. Không tự phạt, giảm giá hoặc chấm dứt hợp đồng.";
+                foreach (var actor in new[] { contract.SupplierAccountId, contract.WarehouseManagerAccountId })
+                    await UpsertNotificationAsync(db, actor, "PREHARVEST_DELIVERY_REMINDER", "Theo dõi thực hiện hợp đồng thu mua", text, $"{contract.SupplyContractId}:{dueDate:yyyyMMdd}", ct);
+                continue;
+            }
             (DateOnly Start, DateOnly End, decimal DeliveredKg, decimal RemainingKg)? latestOverdue = null;
             (DateOnly Start, DateOnly End, decimal DeliveredKg, decimal RemainingKg)? currentPeriod = null;
             var periodStart = contract.StartDate;

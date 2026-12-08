@@ -9,15 +9,24 @@ public sealed class SupplyContractServiceTests
     private readonly Mock<ISupplyContractRepository> _repository = new();
     private SupplyContractService Service => new(_repository.Object);
 
-    private static CreateSupplyContractRequest CreateRequest => new(2, 3, 100, " week ", 25000,
-        DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)), DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)).AddMonths(1), " Terms ");
+    private static CreateSupplyContractRequest CreateRequest {
+        get { var start=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            return new(2,3,100," once ",25000,start,start.AddYears(2)," Terms ") { Procurement = new(start.AddMonths(3),start.AddMonths(3).AddDays(1),"QC","Payment","Deadline","Location","Transport","Packaging","Buyer capacity","Buyer authority","Supplier capacity","Supplier authority") }; }
+    }
 
     [Fact]
     public async Task CreateNormalizesDeliveryPeriodAndTermsBeforeSaving()
     {
         await Service.CreateAsync(7, CreateRequest, default);
-        _repository.Verify(x => x.CreateAsync(7, It.Is<CreateSupplyContractRequest>(r => r.DeliveryPeriod == "WEEK" && r.Terms == "Terms"
+        _repository.Verify(x => x.CreateAsync(7, It.Is<CreateSupplyContractRequest>(r => r.DeliveryPeriod == "ONCE" && r.Terms == "Terms"
             && r.SupplierId == 2 && r.CropTypeId == 3 && r.DeliveryQuantityKg == 100 && r.UnitPriceVndPerKg == 25000), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task New_contract_requires_single_procurement_but_legacy_periodic_update_remains_supported()
+    {
+        await Assert.ThrowsAsync<BadRequestException>(()=>Service.CreateAsync(7,CreateRequest with{DeliveryPeriod="WEEK",Procurement=null},default));
+        _repository.VerifyNoOtherCalls();
     }
 
     public static IEnumerable<object[]> InvalidCreateRequests()

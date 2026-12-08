@@ -48,7 +48,7 @@ public sealed class PickingRepository(DbContextOptions<AppDbContext> options, IH
             FullyAllocated = o.OrderDetails.Any() && !o.OrderDetails.Any(l => l.ApprovedWeightKg <= 0 || l.ApprovedWeightKg !=
                 (l.InventoryReservations.Where(r => PickingRules.AllocatedReservations.Contains(r.ReservationStatus)).Sum(r => (decimal?)r.ReservedQuantity) ?? 0)),
             HasPickable = !BatchHandlingEligibility.HeldOrders(db).Contains(o.PurchaseOrderId) && o.OrderDetails.Any(l => l.RequestedProductBatchId != null
-                && l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg
+                && (l.AgreedPricePer100Kg != null || l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg)
                 && !l.InventoryReservations.Any(p => p.ReleasedAt == null && PickingRules.ActiveReservations.Contains(p.ReservationStatus)
                     && (p.Inventory.Unit != "kg" || p.Inventory.WarehouseLocation.LocationStatus != "ACTIVE"))
                 && l.InventoryReservations.Any(r => (r.ReservationStatus == "RESERVED" || r.ReservationStatus == "PARTIALLY_PICKED")

@@ -23,7 +23,18 @@ public sealed record AdjustmentDetail(AdjustmentSummary Summary, string Reason, 
 public sealed record AdjustmentReservation(long Id, string OrderCode, string Status, decimal ReservedQuantityKg, decimal PickedQuantityKg, string? BatchCode = null, string? LocationCode = null);
 public sealed record AdjustmentReviewDetail(AdjustmentDetail Request, string BatchStatus, IReadOnlyList<AdjustmentStock> CurrentStocks,
     IReadOnlyList<AdjustmentReservation> Reservations, string ReviewSnapshot, bool CanApprove, string? ApprovalLockReason,
-    bool CanReject, bool HasOriginalSnapshot, IReadOnlyList<long>? AffectedDraftIssueIds = null);
+    bool CanReject, bool HasOriginalSnapshot, IReadOnlyList<long>? AffectedDraftIssueIds = null)
+{
+    public IReadOnlyList<WeightLossImpact> WeightImpacts { get; init; } = [];
+    public bool UsesWeightPolicy { get; init; }
+}
+public sealed record WeightLossImpact(long OrderId, long LineId, string OrderCode, string Status,
+    decimal OriginalWeightKg, decimal PreviousWeightKg, decimal FulfillableWeightKg, decimal LossPercent,
+    decimal AgreedPricePer100Kg, decimal PreviousLineTotal, decimal ProposedLineTotal, string Action)
+{
+    public decimal PreviousOrderTotal { get; init; }
+    public decimal ProposedOrderTotal { get; init; }
+}
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReviewStockAdjustmentRequest(Guid RequestId, string Decision, string? ReviewNote, string ExpectedSnapshot);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

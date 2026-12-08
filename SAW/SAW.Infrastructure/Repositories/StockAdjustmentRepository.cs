@@ -40,6 +40,7 @@ public sealed partial class StockAdjustmentRepository(DbContextOptions<AppDbCont
                 await db.WarehouseLocations.FromSqlInterpolated($"SELECT * FROM WAREHOUSE_LOCATION WITH (UPDLOCK,HOLDLOCK) WHERE WarehouseLocationID={location}").LoadAsync(ct);
             var scope = await ReadScopeAsync(db, batch, inventory, request.RequestKind, request.InventoryId, ct);
             var related = await RelatedOrdersAsync(db, batch.ProductBatchId, ct);
+            var weightPolicy = await UsesWeightPolicyAsync(db, batch.ProductBatchId, ct);
             var orderReason = await OrderScopeReasonAsync(db, batch.ProductBatchId, related, ct);
             if (orderReason != null) throw new ConflictException(orderReason);
             var replacement = request.ReplacesStockAdjustmentId is { } previousId
@@ -65,9 +66,9 @@ public sealed partial class StockAdjustmentRepository(DbContextOptions<AppDbCont
             var system = selected.Sum(i => i.QuantityOnHand);
             var actual = request.RequestKind == "DISPOSAL" ? 0 : request.ActualQuantityKg!.Value;
             if (actual == system) throw new BadRequestException("Không có chênh lệch tồn kho.");
-            if (request.RequestKind == "COUNT" && actual < selected.Sum(i => i.ReservedQuantity) && related.Count != 1)
+            if (!weightPolicy && request.RequestKind == "COUNT" && actual < selected.Sum(i => i.ReservedQuantity) && related.Count != 1)
                 throw new ConflictException("Kiểm đếm thông thường không được giảm dưới lượng đang giữ.");
-            if (related.Count > 0 && request.RequestKind == "COUNT" && actual >= system)
+            if (!weightPolicy && related.Count > 0 && request.RequestKind == "COUNT" && actual >= system)
                 throw new ConflictException("Phiếu tăng tồn không phải đề xuất thay đổi đơn; cần xử lý đơn liên quan trước.");
             if (!PickingRules.Amount(system, true)) throw new ConflictException("Tổng tồn vượt giới hạn decimal(18,3) của phiếu.");
             var images = new List<StockAdjustmentImage>();
@@ -90,13 +91,13 @@ public sealed partial class StockAdjustmentRepository(DbContextOptions<AppDbCont
                 Images = images
             };
             adjustment.Resolution = new StockAdjustmentResolution {
-                PurchaseOrderId = related.SingleOrDefault()?.Id ?? replacement?.PurchaseOrderId, OrderDetailId = related.SingleOrDefault()?.LineId ?? replacement?.OrderDetailId,
+                PurchaseOrderId = weightPolicy ? null : related.SingleOrDefault()?.Id ?? replacement?.PurchaseOrderId, OrderDetailId = weightPolicy ? null : related.SingleOrDefault()?.LineId ?? replacement?.OrderDetailId,
                 ReplacesStockAdjustmentId = replacement?.StockAdjustmentId, State = "PENDING_MANAGER", UpdatedAt = DateTime.UtcNow,
-                ExpectedInventorySnapshotJson = related.Count == 1 || replacement?.PurchaseOrderId != null ? await SnapshotJsonAsync(db, batch, inventory, ct) : adjustment.InventorySnapshotJson!,
-                ExpectedOrderSnapshotJson = related.Count == 1 ? await OrderSnapshotAsync(db, related[0].Id, ct) : replacement?.PurchaseOrderId is { } replacedOrder ? await OrderSnapshotAsync(db, replacedOrder, ct) : null };
+                ExpectedInventorySnapshotJson = !weightPolicy && (related.Count == 1 || replacement?.PurchaseOrderId != null) ? await SnapshotJsonAsync(db, batch, inventory, ct) : adjustment.InventorySnapshotJson!,
+                ExpectedOrderSnapshotJson = !weightPolicy && related.Count == 1 ? await OrderSnapshotAsync(db, related[0].Id, ct) : replacement?.PurchaseOrderId is { } replacedOrder ? await OrderSnapshotAsync(db, replacedOrder, ct) : null };
             if (replacement != null) { replacement.State = "REPLACED"; replacement.Version++; replacement.UpdatedAt = DateTime.UtcNow; }
             var offer = await db.BatchSaleOffers.SingleOrDefaultAsync(o => o.ProductBatchId == batch.ProductBatchId, ct);
-            if (offer != null) { offer.IsPublished = false; offer.UpdatedAt = DateTime.UtcNow; }
+            if (offer != null && !weightPolicy) { offer.IsPublished = false; offer.UpdatedAt = DateTime.UtcNow; }
             db.StockAdjustments.Add(adjustment);
             await db.SaveChangesAsync(ct);
             db.AuditLogs.Add(new AuditLog { AccountId = actorId, EntityName = "STOCK_ADJUSTMENT", EntityId = adjustment.StockAdjustmentId.ToString(),

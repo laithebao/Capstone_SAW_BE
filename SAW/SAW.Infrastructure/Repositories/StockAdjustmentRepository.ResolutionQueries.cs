@@ -20,6 +20,15 @@ public sealed partial class StockAdjustmentRepository
 
     private static async Task<string?> OrderScopeReasonAsync(AppDbContext db, long batchId, List<AdjustmentRelatedOrder> orders, CancellationToken ct)
     {
+        if (await UsesWeightPolicyAsync(db, batchId, ct)) {
+            if (await db.OrderDetails.AnyAsync(l => l.RequestedProductBatchId == batchId && UnissuedWeightStates.Contains(l.PurchaseOrder.OrderStatus)
+                && (l.PurchaseOrder.PurchasingPolicy != SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version || l.AgreedPricePer100Kg == null), ct))
+                return "Lô còn nghĩa vụ nguyên lô cũ; cần xử lý riêng trước khi áp dụng phân bổ theo kg.";
+            if (await db.InventoryReservations.AnyAsync(r => r.Inventory.ProductBatchId == batchId && PickingRules.ActiveReservations.Contains(r.ReservationStatus)
+                && (!UnissuedWeightStates.Contains(r.OrderDetail.PurchaseOrder.OrderStatus) || r.OrderDetail.RequestedProductBatchId != batchId), ct))
+                return "Phần giữ hàng có trạng thái hoặc quan hệ đơn không hợp lệ; cần rà soát.";
+            return null;
+        }
         if (orders.Count == 0) return await db.InventoryReservations.AnyAsync(r => r.Inventory.ProductBatchId == batchId
             && PickingRules.ActiveReservations.Contains(r.ReservationStatus), ct) ? "Phần giữ hàng không liên kết được với đơn nguyên lô hợp lệ; cần rà soát." : null;
         if (orders.Count != 1) return "Lô liên quan nhiều dòng/đơn đang hoạt động. Cần rà soát, không thể tự động quyết định.";

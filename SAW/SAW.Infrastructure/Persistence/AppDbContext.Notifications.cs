@@ -39,6 +39,13 @@ public partial class AppDbContext
                     var state = e.State == EntityState.Deleted ? "DELETED" : b.BatchStatus;
                     await QueueBatchStatusNotificationsAsync(b, state, ct);
                     break;
+                case BatchSaleOffer weightOffer when weightOffer.PricingMode == "WEIGHT_V2" && weightOffer.PricePer100Kg > 0
+                    && Changed(nameof(BatchSaleOffer.PricePer100Kg)):
+                    var weightBatchCode = await ProductBatches.Where(b => b.ProductBatchId == weightOffer.ProductBatchId).Select(b => b.BatchCode).SingleAsync(ct);
+                    var weightRate = weightOffer.PricePer100Kg.Value.ToString("#,0.##",System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+                    Send(Roles("WAREHOUSE_MANAGER"),"SALE_PRICE_UPDATED","Đã cập nhật giá bán trên 100 kg",
+                        $"Lô {weightBatchCode}: {weightRate} đ/100 kg. {(weightOffer.IsPublished ? "Đang công bố bán." : "Chưa công bố bán.")}","SALE_OFFER",weightOffer.ProductBatchId);
+                    break;
                 case BatchSaleOffer pricedOffer when pricedOffer.ProductBatchId > 0 && pricedOffer.WholeLotPrice > 0
                     && Changed(nameof(BatchSaleOffer.WholeLotPrice)):
                     var pricedBatchCode = await ProductBatches.Where(b => b.ProductBatchId == pricedOffer.ProductBatchId)
@@ -58,11 +65,17 @@ public partial class AppDbContext
                         "PARTIALLY_PICKED" => "Đang soạn hàng", "PICKED" => "Đã soạn đủ hàng", "PREPARED" => "Sẵn sàng giao", "PARTIALLY_ISSUED" => "Đã xuất một phần",
                         "ISSUED" => "Đã xuất kho", "DISPATCHED" => "Đang giao", "DELIVERED" => "Khách đã nhận hàng", "PARTIALLY_REFUSED" => "Khách đã nhận các lô còn lại; có lô bị từ chối", "REJECTED" => "Bị từ chối", "RETURNED" => "Đã nhận hàng trả", _ => o.OrderStatus };
                     var customer = await Distributors.Where(d => d.DistributorId == o.DistributorId).Select(d => d.AccountId).ToArrayAsync(ct);
-                    Send(customer, "ORDER_STATUS", $"Đơn {o.OrderCode}: {orderLabel}", $"Đơn {o.OrderCode}: {orderLabel}. {o.RejectionReason ?? o.CancellationReason}", "PURCHASE_ORDER", o.PurchaseOrderId);
+                    // A weight decision already queues the detailed reason/apology in this transaction.
+                    // Keep manager status updates, without a second generic customer notification.
+                    var detailedWeightRecipients = Notifications.Local.Where(n => Entry(n).State == EntityState.Added
+                        && n.NotificationType == "WEIGHT_ORDER" && n.RelatedEntityType == "PURCHASE_ORDER"
+                        && n.RelatedEntityId == o.PurchaseOrderId.ToString()).Select(n => n.AccountId).ToHashSet();
+                    Send(customer.Where(id => !detailedWeightRecipients.Contains(id)), "ORDER_STATUS", $"Đơn {o.OrderCode}: {orderLabel}", $"Đơn {o.OrderCode}: {orderLabel}. {o.RejectionReason ?? o.CancellationReason}", "PURCHASE_ORDER", o.PurchaseOrderId);
                     Send(Roles("WAREHOUSE_MANAGER"), "ORDER_STATUS", $"Đơn {o.OrderCode}: {orderLabel}", $"Đơn {o.OrderCode}: {orderLabel}.", "PURCHASE_ORDER", o.PurchaseOrderId);
                     if (o.OrderStatus is "APPROVED" or "RESERVED" or "PICKED") Send(Roles("OPERATION_STAFF"), "ORDER_FULFILLMENT", "Đơn cần giữ/soạn/xuất hàng", $"Đơn {o.OrderCode}: {orderLabel}. Kiểm tra bước tiếp theo trước khi xuất hàng.", "PICKING_ORDER", o.PurchaseOrderId);
                     break;
                 case SupplyContract c when Changed(nameof(SupplyContract.ContractStatus)) || Changed(nameof(SupplyContract.Revision)):
+                    if (c.ContractStatus == "PENDING_WAREHOUSE") break; // Not sent to Supplier before buyer consent.
                     var supplierIds = await Suppliers.Where(s => s.SupplierId == c.SupplierId).Select(s => s.AccountId).ToArrayAsync(ct);
                     var contractLabel = c.ContractStatus switch { "PENDING_SUPPLIER" => "Chờ nhà cung cấp xác nhận", "PENDING_ADMIN" => "Chờ Admin duyệt",
                         "ACTIVE" => "Admin đã duyệt", "APPROVED" => "Admin đã duyệt", "ADMIN_REJECTED" => "Admin từ chối", "SUPPLIER_REJECTED" => "Nhà cung cấp từ chối",
@@ -75,7 +88,7 @@ public partial class AppDbContext
                     var adjustmentMessage = $"Phiếu {a.AdjustmentCode} ({(a.RequestKind == "DISPOSAL" ? "loại bỏ lô" : "kiểm đếm/hao hụt")}): {adjustmentLabel}. {a.Reason} {a.ReviewNote}";
                     Send(Roles("WAREHOUSE_MANAGER", "OPERATION_STAFF").Append(a.CreatedByAccountId), "STOCK_ADJUSTMENT", "Lô cần giữ kho / xử lý điều chỉnh", adjustmentMessage, "STOCK_ADJUSTMENT", a.StockAdjustmentId);
                     var batchId = await Inventories.Where(i => i.InventoryId == a.InventoryId).Select(i => i.ProductBatchId).FirstOrDefaultAsync(ct);
-                    var affectedCustomers = await OrderDetails.Where(l => l.RequestedProductBatchId == batchId && l.PurchaseOrder.OrderStatus != "CANCELLED" && l.PurchaseOrder.OrderStatus != "REJECTED")
+                    var affectedCustomers = await OrderDetails.Where(l => l.RequestedProductBatchId == batchId && l.PurchaseOrder.PurchasingPolicy != "WEIGHT_V2" && l.PurchaseOrder.OrderStatus != "CANCELLED" && l.PurchaseOrder.OrderStatus != "REJECTED")
                         .Select(l => l.PurchaseOrder.Distributor.AccountId).Distinct().ToArrayAsync(ct);
                     Send(affectedCustomers, "ORDER_INCIDENT", "Lô trong đơn có sự cố tồn kho", "Kho đang xử lý hao hụt/hư hỏng của lô trong đơn. Vui lòng xem đơn và phản hồi đề xuất nếu có.", "CUSTOMER_ORDERS", 0);
                     break;

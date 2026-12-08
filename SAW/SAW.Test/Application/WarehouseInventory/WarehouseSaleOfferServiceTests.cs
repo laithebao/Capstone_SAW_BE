@@ -23,11 +23,11 @@ public sealed class WarehouseSaleOfferServiceTests
             99, "LOT-99", "Xoài", "Xoài cát", "A", "IN_STOCK",
             100, 100, 1_500_000, true, true, null, DateTime.UtcNow);
         repository.Setup(x => x.UpdateSaleOfferAsync(
-                99, It.Is<WarehouseSaleOfferUpdateRequest>(r => r.WholeLotPrice == 1_500_000 && r.IsPublished), default))
+                99, It.Is<WarehouseSaleOfferUpdateRequest>(r => r.PricePer100Kg == 1_500_000 && r.IsPublished), default))
             .ReturnsAsync(expected);
 
         var actual = await service.UpdateSaleOfferAsync(
-            99, new WarehouseSaleOfferUpdateRequest(1_500_000, true), default);
+            99, new WarehouseSaleOfferUpdateRequest(0, true){PricePer100Kg=1_500_000}, default);
 
         Assert.Same(expected, actual);
     }
@@ -35,7 +35,7 @@ public sealed class WarehouseSaleOfferServiceTests
     [Fact]
     public async Task RepricingPreservesLoadedPublicationSnapshotAndDoesNotHideConcurrentStockConflict()
     {
-        var request = new WarehouseSaleOfferUpdateRequest(100000, true, new string('A', 64));
+        var request = new WarehouseSaleOfferUpdateRequest(0, true, new string('A', 64)){PricePer100Kg=100000};
         var conflict = new ConflictException("Recounted remainder or price changed");
         repository.Setup(x => x.UpdateSaleOfferAsync(99, request, default)).ThrowsAsync(conflict);
         Assert.Same(conflict, await Assert.ThrowsAsync<ConflictException>(() => new WarehouseInventoryService(repository.Object).UpdateSaleOfferAsync(99, request, default)));

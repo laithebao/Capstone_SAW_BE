@@ -162,6 +162,7 @@ public sealed class GoodsReceiptRepository(DbContextOptions<AppDbContext> option
         var batch = await db.ProductBatches.FromSqlInterpolated($"SELECT * FROM PRODUCT_BATCH WITH (UPDLOCK, HOLDLOCK) WHERE ProductBatchID={batchId}")
             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy lô hàng.");
         GoodsReceiptRules.EnsureEligible(batch, latest);
+        await SAW.Infrastructure.Contracts.ProcurementFulfillment.ValidateAsync(db, batch, batch.VerifiedWeightInKg!.Value, true, ct);
         return batch;
     }
 

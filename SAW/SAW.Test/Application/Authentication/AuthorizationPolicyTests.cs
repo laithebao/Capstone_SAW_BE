@@ -51,6 +51,9 @@ public sealed class AuthorizationPolicyTests
         [typeof(OrderDeliveryRefusalsController)] = "DISTRIBUTOR,WAREHOUSE_MANAGER",
         [typeof(AiChatController)] = "DISTRIBUTOR",
         [typeof(SupplyContractsController)] = "WAREHOUSE_MANAGER,SUPPLIER,ADMINISTRATOR",
+        [typeof(ContractConsentController)] = "WAREHOUSE_MANAGER,SUPPLIER",
+        [typeof(ContractIssuesController)] = "WAREHOUSE_MANAGER,SUPPLIER,ADMINISTRATOR",
+        [typeof(WeightAmendmentsController)] = "DISTRIBUTOR,WAREHOUSE_MANAGER,ADMINISTRATOR",
         [typeof(NotificationsController)] = AllAuthenticated,
         [typeof(UserProfilesController)] = "ADMINISTRATOR,WAREHOUSE_MANAGER,QC_STAFF,OPERATION_STAFF,DISTRIBUTOR",
         [typeof(PublicCatalogController)] = Public,
@@ -59,6 +62,9 @@ public sealed class AuthorizationPolicyTests
 
     private static string ExpectedAccess(Type controller, string action)
     {
+        if (controller == typeof(ContractIssuesController) && action == "Submit") return "SUPPLIER";
+        if (controller == typeof(ContractIssuesController) && action == "Review") return "WAREHOUSE_MANAGER";
+        if (controller == typeof(WeightAmendmentsController) && action == "Respond") return "DISTRIBUTOR";
         if (controller == typeof(AuthController) && action is "Logout" or "ChangePassword") return AllAuthenticated;
         if (controller == typeof(SupplierFilesController) && action is "Avatar" or "CatalogImage") return Public;
         if (controller == typeof(CropTypesController) && action is "Search" or "Get" or "Lookup") return "ADMINISTRATOR,SUPPLIER";

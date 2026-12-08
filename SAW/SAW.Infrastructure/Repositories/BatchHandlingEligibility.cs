@@ -16,7 +16,8 @@ internal static class BatchHandlingEligibility
             && a.Resolution.State != "RESOLVED" && a.Resolution.State != "CLEARED" && a.Resolution.State != "REPLACED")
         .Select(a => a.Inventory.ProductBatchId);
     internal static IQueryable<long> HeldOrders(AppDbContext db) => db.PurchaseOrders.Where(o =>
-        db.StockAdjustmentResolutions.Any(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED")
+        db.WeightOrderAmendments.Any(m => m.OrderDetail.PurchaseOrderId == o.PurchaseOrderId && m.State == "PENDING_CUSTOMER")
+        || db.StockAdjustmentResolutions.Any(r => r.PurchaseOrderId == o.PurchaseOrderId && r.State != "RESOLVED" && r.State != "CLEARED" && r.State != "REPLACED")
         || o.OrderDetails.Any(l => l.RequestedProductBatchId != null && PendingHandlingBatches(db).Contains(l.RequestedProductBatchId.Value)
             || l.InventoryReservations.Any(r => r.ReleasedAt == null && (r.ReservationStatus == "RESERVED" || r.ReservationStatus == "PARTIALLY_PICKED" || r.ReservationStatus == "PICKED")
                 && PendingHandlingBatches(db).Contains(r.Inventory.ProductBatchId))))
@@ -36,6 +37,7 @@ internal static class BatchHandlingEligibility
     internal static async Task ValidateAdjustedSaleAsync(AppDbContext db, long batchId, decimal expectedWeight, CancellationToken ct)
     {
         var offer = await db.BatchSaleOffers.AsNoTracking().SingleOrDefaultAsync(o => o.ProductBatchId == batchId, ct);
+        if (offer?.PricingMode == SAW.Application.Features.DistributorOrders.WeightPurchasePolicy.Version) return; // Versioned weight orders do not inherit whole-lot repricing.
         if (offer?.SourceStockAdjustmentId is not { } source) return; // Preserve ordinary whole-lot policy.
         if (offer.RepricedForAdjustmentId != source || offer.ApprovedRemainderWeightKg != expectedWeight
             || !await db.StockAdjustmentResolutions.AnyAsync(r => r.StockAdjustmentId == source && r.State == "RESOLVED" && r.ResolvedBatchWeightKg == expectedWeight

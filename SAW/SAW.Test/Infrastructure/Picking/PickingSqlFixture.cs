@@ -29,6 +29,8 @@ public sealed class PickingSqlFixture : IAsyncLifetime
             // Versioned real definitions make the fixture independent of the supplied database's
             // tables/triggers. SAW_TEST_SQL_CONNECTION only supplies server/login (master is valid).
             await WarehouseWorkflowTestSchema.InstallAsync(db, "SAW.Test.Infrastructure.Picking.PickingSchema.sql");
+            foreach (var command in SAW.Infrastructure.Migrations.ProcurementAndWeightSql.Commands)
+                await db.Database.ExecuteSqlRawAsync(command);
         }
         catch (Exception error) { await Database.CleanupAfterInitializationFailureAsync(error); throw; }
     }
