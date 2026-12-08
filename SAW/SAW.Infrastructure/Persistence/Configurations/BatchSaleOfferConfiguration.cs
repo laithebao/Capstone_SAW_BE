@@ -8,7 +8,7 @@ public sealed class BatchSaleOfferConfiguration : IEntityTypeConfiguration<Batch
 {
     public void Configure(EntityTypeBuilder<BatchSaleOffer> builder)
     {
-        builder.ToTable("BATCH_SALE_OFFER", t => t.HasCheckConstraint("CK_BATCH_SALE_OFFER_Price", "[WholeLotPrice] > 0"));
+        builder.ToTable("BATCH_SALE_OFFER", t => t.HasCheckConstraint("CK_BATCH_SALE_OFFER_Price", "([PricingMode] = 'LEGACY_WHOLE_LOT' AND [WholeLotPrice] > 0) OR ([PricingMode] = 'WEIGHT_V2' AND [PricePer100Kg] > 0)"));
         builder.HasKey(x => x.ProductBatchId);
         builder.Property(x => x.ProductBatchId).HasColumnName("ProductBatchID").ValueGeneratedNever();
         builder.Property(x => x.WholeLotPrice).HasPrecision(18, 2);

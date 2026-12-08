@@ -1,31 +1,26 @@
-# Trạng Thái Lô Hàng — Nhà Phân Phối Cần Biết
+﻿# Trạng thái lô và khả dụng trên danh mục SAW
 
-## Lô hàng nào nhà phân phối có thể thấy và mua?
-Chỉ những lô đã **PASS kiểm định QC** mới hiển thị. Cụ thể, lô đang ở một trong 3 trạng thái sau:
+## Điều kiện mở bán hiện tại
 
-| Trạng thái | Ý nghĩa thực tế |
-|---|---|
-| **APPROVED_FOR_STORAGE** | Đã qua QC và được duyệt nhập kho — hàng có thể đặt mua |
-| **RECEIVED** | Hàng đã có mặt vật lý trong kho — sẵn sàng |
-| **IN_STOCK** | Hàng đã nhập kho đầy đủ — sẵn sàng giao ngay |
+Đạt QC chưa đủ để mở bán. Lô cần ở trạng thái IN_STOCK, có kết quả QC phù hợp, loại nông sản và vị trí kho hoạt động, còn hạn sử dụng theo thông tin đã lưu, tồn dùng đơn vị kg và còn khối lượng khả dụng. Quản lý phải nhập báo giá mới theo VND/100 kg và công bố lô theo WEIGHT_V2. Lô có xử lý kiểm đếm, hư hỏng hoặc nghĩa vụ cũ đang khóa sẽ không được bán trong lúc chưa giải quyết.
 
-## Tại sao một lô bỗng nhiên biến mất khỏi danh sách?
-Lô đang hiển thị có thể biến mất do:
-- **Đã được đặt mua hết** (ISSUED): Toàn bộ số lượng đã xuất cho nhà phân phối khác.
-- **Đã hủy** (CANCELLED): Giao dịch không thành công.
-- **Phát hiện vấn đề sau kiểm định**: Trong trường hợp hiếm gặp, nếu phát hiện vấn đề nghiêm trọng sau khi duyệt QC (ví dụ: kết quả lab bổ sung cho thấy dư lượng vượt ngưỡng), lô sẽ bị thu hồi và biến mất.
+APPROVED_FOR_STORAGE là đã được duyệt nhập kho; chưa có nghĩa là hàng đã nhập kho hoặc được phép mua. Chỉ khối lượng thực nhập kho, sau khi trừ phần đã giữ, mới có thể khả dụng. Không trừ lượng giữ hàng hai lần.
 
-## Vòng đời lô hàng từ góc nhìn nhà phân phối
-```
-Nhà cung cấp giao hàng
-    → Kho tiếp nhận và kiểm định QC (nhà phân phối chưa thấy)
-    → QC PASS → Lô xuất hiện trong catalog ✅
-    → Nhà phân phối đặt mua → Lô được giữ (RESERVED)
-    → Kho xử lý và xuất hàng → ISSUED
-    → Lô biến khỏi catalog
-```
+## Vòng đời bán theo khối lượng
 
-## Thông tin BatchCode là gì?
-Mỗi lô hàng có một Mã lô (BatchCode) duy nhất, ví dụ: `PB-20261026-001`, `DEMO-DIST-LOT-01`.
-BatchCode dùng để tra cứu thông tin lô, xem báo cáo QC, hoặc quét QR truy xuất nguồn gốc.
-Khi hỏi AI về một lô hàng cụ thể, hãy cung cấp BatchCode để nhận thông tin chính xác.
+Nhà cung cấp khai báo → tiếp nhận thực tế → QC → duyệt nhập → xác nhận nhập kho → quản lý báo giá và công bố → khách đặt và giữ phần khối lượng → kho duyệt, soạn và xuất phần hàng của đơn.
+
+Khi xuất một phần lô, lô vẫn IN_STOCK nếu còn hàng vật lý. Phần khả dụng còn lại có thể tiếp tục bán nếu thỏa đủ điều kiện. Hết khả dụng do giữ hàng không đồng nghĩa hết hàng vật lý; xuất hết hàng vật lý mới chuyển trạng thái tương ứng. Lịch sử đơn nguyên lô giữ quy tắc cũ theo phiên bản nghiệp vụ.
+
+## Vì sao không còn thấy lô để mua?
+
+- Phần khả dụng đã được đơn khác giữ; đơn PENDING mới cũng giữ hàng.
+- Lô đã xuất hết, hết hạn, ngừng công bố hoặc chưa có báo giá theo đơn vị mới.
+- Có kiểm đếm, hư hỏng hoặc xử lý chất lượng chưa hoàn tất.
+- Loại nông sản, vị trí kho hoặc trạng thái lô không còn đáp ứng điều kiện.
+
+Hủy một đơn giải phóng phần giữ của chính đơn đó, không tự hủy lô hoặc xóa đơn lịch sử. Không suy đoán nguyên nhân cụ thể nếu chưa có dữ liệu từ công cụ hoặc thông báo hệ thống.
+
+## Mã lô và QR
+
+BatchCode là mã nhận diện lô dùng tra cứu và truy xuất. QR được gắn với lô, giữ ổn định khi nhiều khách mua các phần khác nhau. QR không công khai tài khoản hoặc thông tin đơn riêng của khách khác. Khi cần hỏi về một lô, cung cấp đúng BatchCode.

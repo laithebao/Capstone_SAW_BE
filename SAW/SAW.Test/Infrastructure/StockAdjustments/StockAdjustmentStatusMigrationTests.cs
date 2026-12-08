@@ -23,7 +23,7 @@ public sealed class StockAdjustmentStatusMigrationTests
                 await db.ProductBatches.Where(b=>b.ProductBatchId==batch.ProductBatchId).ExecuteUpdateAsync(x=>x.SetProperty(b=>b.BatchStatus,status));
             var e=await Assert.ThrowsAsync<SqlException>(()=>migrator.MigrateAsync(previous));Assert.Equal(50236,e.Number);Assert.Contains(target,await db.Database.GetAppliedMigrationsAsync());
             Assert.Equal("DISPOSED",await db.ProductBatches.Where(b=>b.ProductBatchId==batch.ProductBatchId).Select(b=>b.BatchStatus).SingleAsync());
-            Assert.Equal(auditCount,await db.AuditLogs.CountAsync());Assert.Empty(await db.Inventories.ToListAsync());
+            Assert.Equal(auditCount,await db.AuditLogs.CountAsync());Assert.False(await db.Inventories.AnyAsync());
         }
         finally{await f.DisposeAsync();}
     }

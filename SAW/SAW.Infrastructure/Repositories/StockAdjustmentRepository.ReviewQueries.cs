@@ -26,7 +26,9 @@ public sealed partial class StockAdjustmentRepository
     {
         var a = await Details(db).SingleOrDefaultAsync(a => a.StockAdjustmentId == id, ct)
             ?? throw new NotFoundException("Không tìm thấy phiếu điều chỉnh.");
+        if (a.ScopeType != "BATCH") return await ReadScopedReviewAsync(db, a, ct);
         var batch = a.Inventory.ProductBatch;
+        var weightPolicy = await UsesWeightPolicyAsync(db, batch.ProductBatchId, ct);
         var all = await db.Inventories.AsNoTracking().Include(i => i.WarehouseLocation)
             .Where(i => i.ProductBatchId == batch.ProductBatchId).OrderBy(i => i.InventoryId).ToListAsync(ct);
         var scope = a.RequestKind == "DISPOSAL" ? all : all.Where(i => i.InventoryId == a.InventoryId).ToList();
@@ -69,10 +71,10 @@ public sealed partial class StockAdjustmentRepository
             : scope.Count == 0 || scope.Any(i => i.Unit != "kg") ? "Phạm vi tồn kho hoặc đơn vị kg không hợp lệ."
             : a.RequestKind == "COUNT" && scope.Any(i => i.WarehouseLocation.LocationStatus != "ACTIVE") ? "Vị trí kiểm đếm không còn hoạt động."
             : !PickingRules.Amount(a.ActualQuantity, true) || a.ActualQuantity == a.SystemQuantity ? "Lượng thực đếm hoặc chênh lệch không hợp lệ."
-            : a.RequestKind == "COUNT" && a.ActualQuantity < scope.Single().ReservedQuantity && !accepted ? "Không thể giảm tồn dưới lượng đang được giữ. Cần xử lý lại đơn và phần giữ hàng liên quan trước; không tự giảm khối lượng khách đã đặt."
+            : !weightPolicy && a.RequestKind == "COUNT" && a.ActualQuantity < scope.Single().ReservedQuantity && !accepted ? "Không thể giảm tồn dưới lượng đang được giữ. Cần xử lý lại đơn và phần giữ hàng liên quan trước; không tự giảm khối lượng khách đã đặt."
             : a.RequestKind == "DISPOSAL" && (a.SystemQuantity <= 0 || a.ActualQuantity != 0 || a.Lines.Any(l => l.ActualQuantity != 0)) ? "Hồ sơ loại bỏ không bao phủ đúng toàn bộ tồn lô."
-            : a.RequestKind == "DISPOSAL" && (active || scope.Any(i => i.ReservedQuantity != 0)) && !linked ? "Lô còn reservation hiệu lực. Cần xử lý giữ hàng/đơn liên quan trước khi duyệt loại bỏ."
-            : a.RequestKind == "DISPOSAL" && ((draftIssues.Count > 0 && !linked) || openTransfers.Count > 0 || draftReceipts.Count > 0) ? "Lô còn phiếu nhập/xuất nháp hoặc giao dịch chuyển kho chưa hoàn tất. Cần xử lý trước khi loại bỏ."
+            : !weightPolicy && a.RequestKind == "DISPOSAL" && (active || scope.Any(i => i.ReservedQuantity != 0)) && !linked ? "Lô còn reservation hiệu lực. Cần xử lý giữ hàng/đơn liên quan trước khi duyệt loại bỏ."
+            : ((a.RequestKind == "DISPOSAL" && draftIssues.Count > 0 && !linked && !weightPolicy) || openTransfers.Count > 0 || draftReceipts.Count > 0) ? "Lô còn phiếu nhập/xuất nháp hoặc giao dịch chuyển kho chưa hoàn tất. Cần xử lý trước khi điều chỉnh."
             : null;
         if (resolution?.CoordinatingStockAdjustmentId is { } parentId && parentId != id)
             reason = "Mở phiếu đầu mối #" + parentId + " để quyết định toàn bộ phạm vi kiểm đếm.";
@@ -99,14 +101,21 @@ public sealed partial class StockAdjustmentRepository
         var detail = await ReadDetailAsync(db, id, ct);
         var version = await db.AuditLogs.AsNoTracking().Where(l => l.EntityName == "STOCK_ADJUSTMENT" && l.EntityId == id.ToString())
             .MaxAsync(l => (long?)l.AuditLogId, ct);
-        var token = Hash(JsonSerializer.Serialize(new { a.StockAdjustmentId, a.AdjustmentCode, a.InventoryId, a.RequestKind,
+        var weightPlan = weightPolicy ? await WeightPlanAsync(db, a, all, ct) : null;
+        if (weightPlan != null && a.AdjustmentStatus != "PENDING") {
+            var audit = await db.AuditLogs.AsNoTracking().Where(l => l.EntityName == "STOCK_ADJUSTMENT" && l.EntityId == id.ToString() && l.ActionType == "APPLY_WEIGHT_LOSS")
+                .OrderByDescending(l => l.AuditLogId).Select(l => l.NewDataJson).FirstOrDefaultAsync(ct);
+            if (audit != null) { using var saved = JsonDocument.Parse(audit); weightPlan = weightPlan with { Impacts = saved.RootElement.GetProperty("Impacts").Deserialize<List<WeightLossImpact>>() ?? [] }; }
+        }
+        var token = Hash(JsonSerializer.Serialize(new { WeightImpacts = weightPlan?.Impacts, WeightAllocations = weightPlan?.Allocations, AllStocks = weightPolicy ? all.Select(s => new { s.InventoryId, s.QuantityOnHand, s.ReservedQuantity, s.LastUpdatedAt }).ToList() : null, a.StockAdjustmentId, a.AdjustmentCode, a.InventoryId, a.RequestKind,
             a.SystemQuantity, a.ActualQuantity, a.AdjustmentType, a.Reason, a.CreatedByAccountId, a.CreatedAt,
             a.InventorySnapshotJson, a.AdjustmentStatus, a.ReviewedByAccountId, a.ReviewedAt, a.ReviewNote,
             Lines = detail.Lines, Images = detail.Images, Current = currentJson, ResolutionCurrent = resolutionCurrentJson, DraftIssues = draftIssues,
             OpenTransfers = openTransfers, DraftReceipts = draftReceipts, Counts = CountValues(countScope), CountStatuses = countScope.Select(x => new { x.StockAdjustmentId, x.State, x.Version, x.StockAdjustment.AdjustmentStatus }).ToList(), Version = version, ResolutionVersion = resolution?.Version, Order = resolution?.ExpectedOrderSnapshotJson }));
         return new(detail, batch.BatchStatus, scope.Select(i => new AdjustmentStock(i.InventoryId, i.WarehouseLocationId,
             i.WarehouseLocation.LocationCode, i.WarehouseLocation.LocationStatus, i.QuantityOnHand, i.ReservedQuantity, i.LastUpdatedAt)).ToList(),
-            reservations, token, reason == null, reason, a.AdjustmentStatus == "PENDING" && (resolution?.CoordinatingStockAdjustmentId == null || resolution.CoordinatingStockAdjustmentId == id), hasSnapshot, draftIssues);
+            reservations, token, reason == null, reason, a.AdjustmentStatus == "PENDING" && (resolution?.CoordinatingStockAdjustmentId == null || resolution.CoordinatingStockAdjustmentId == id), hasSnapshot, draftIssues)
+            { UsesWeightPolicy = weightPolicy, WeightImpacts = weightPlan?.Impacts ?? [] };
     }
 
     private static async Task EnsureCountCapacityAsync(AppDbContext db, Inventory stock, decimal increase, CancellationToken ct)

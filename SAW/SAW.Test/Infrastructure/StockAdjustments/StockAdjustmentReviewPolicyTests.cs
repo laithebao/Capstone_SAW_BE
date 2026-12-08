@@ -38,7 +38,7 @@ public sealed partial class StockAdjustmentSqlTests
         var token=Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N");var qr=new QrCode{ProductBatchId=s.Batch,PublicToken=token,TraceabilityUrl="https://test.invalid/trace/"+token,QrImageUrl="https://test.invalid/qr.png",IsActive=true,GeneratedAt=DateTime.UtcNow};db.AddRange(qc,qr);
         var location=await db.Inventories.Where(i=>i.ProductBatchId==s.Batch).Select(i=>i.WarehouseLocationId).SingleAsync();
         var receipt=new GoodsReceipt{ProductBatchId=s.Batch,WarehouseLocationId=location,ReceiptCode="SAVED-"+Guid.NewGuid().ToString("N"),ReceiptStatus="COMMITTED",OperationAccountId=F.ActorId,ReceivedAt=DateTime.UtcNow,CommittedAt=DateTime.UtcNow,ReceivedQuantity=100,WeightInKg=100,Unit="kg"};db.Add(receipt);
-        db.Add(new BatchSaleOffer{ProductBatchId=s.Batch,IsPublished=true,WholeLotPrice=100,UpdatedAt=DateTime.UtcNow});await db.SaveChangesAsync();
+        db.Add(new BatchSaleOffer{ProductBatchId=s.Batch,IsPublished=true,WholeLotPrice=101,PricePer100Kg=100,PricingMode="WEIGHT_V2",UpdatedAt=DateTime.UtcNow});await db.SaveChangesAsync();
         if(!await db.Distributors.AnyAsync(d=>d.AccountId==F.ActorId)){db.Add(new Distributor{AccountId=F.ActorId,DistributorCode="POLICY-"+Guid.NewGuid().ToString("N")[..12],DistributorName="Fixture buyer",ProfileStatus="ACTIVE",TaxCode="TEST"});await db.SaveChangesAsync();}
         var distributor=new DistributorOrderRepository(Options(),Accessor);Assert.Contains((await distributor.CatalogAsync(F.ActorId,new(PageSize:100),default)).Items,b=>b.BatchId==s.Batch);
         // Read policy is valid before disposal, including E/PASS.
@@ -55,7 +55,7 @@ public sealed partial class StockAdjustmentSqlTests
         Assert.Equal("PASS",await db.QcInspections.Where(q=>q.QcInspectionId==qc.QcInspectionId).Select(q=>q.QcResult).SingleAsync());Assert.Equal(before,await State(s.Batch));Assert.Equal(auditCount,await db.AuditLogs.CountAsync());
         Assert.Equal(image,Assert.Single((await Service().GetAsync(a.Summary.Id,default)).Images));await Assert.ThrowsAsync<ConflictException>(()=>Service().RemoveUploadAsync(image.Id,F.ActorId,default));
         Assert.DoesNotContain((await distributor.CatalogAsync(F.ActorId,new(PageSize:100),default)).Items,b=>b.BatchId==s.Batch);
-        await Assert.ThrowsAsync<ConflictException>(()=>distributor.CreateAsync(F.ActorId,new CreateDistributorOrderRequest(Guid.NewGuid(),[new(s.Batch,100,100)],"Fixture address","0901234567",null,null),default));
+        await Assert.ThrowsAsync<ConflictException>(()=>distributor.CreateAsync(F.ActorId,new CreateDistributorOrderRequest(Guid.NewGuid(),[new(s.Batch,0,100){RequestedWeightKg=100,ExpectedPricePer100Kg=100}],"Fixture address","0901234567",null,null){AcceptedPolicyVersion="WEIGHT_V2"},default));
         var order=await Order(s.Batch);Assert.False(await new OrderReservationAllocator(Options(),Accessor).TryReserveAsync(order,F.ActorId,default));
     }
     [ReceivingSqlFact]

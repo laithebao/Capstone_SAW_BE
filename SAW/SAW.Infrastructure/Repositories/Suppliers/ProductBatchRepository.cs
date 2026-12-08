@@ -99,15 +99,16 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
             && contract.EndDate >= today
             && contract.StartDate <= expectedDeliveryDate
             && contract.EndDate >= expectedDeliveryDate
-            && !db.SupplyContracts.Any(newer =>
+            && (contract.ContractMode == "PREHARVEST_V2" || !db.SupplyContracts.Any(newer =>
                 newer.SupplierId == contract.SupplierId
+                && newer.ContractMode == "LEGACY_PERIODIC"
                 && newer.CropTypeId == contract.CropTypeId
                 && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                 && newer.StartDate <= today
                 && newer.EndDate >= today
                 && (newer.CreatedAt > contract.CreatedAt
                     || (newer.CreatedAt == contract.CreatedAt
-                        && newer.SupplyContractId > contract.SupplyContractId))), ct);
+                        && newer.SupplyContractId > contract.SupplyContractId)))), ct);
     public Task<string> GenerateBatchCodeAsync(CancellationToken ct = default)
     {
         var localDate = DateOnly.FromDateTime((timeProvider ?? TimeProvider.System)
@@ -234,8 +235,9 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
             throw new ArgumentException(
                 "Hợp đồng không hợp lệ, chưa được duyệt, không đúng loại nông sản hoặc ngày giao nằm ngoài thời hạn hợp đồng.");
 
-        if (!excludedBatchId.HasValue && await db.SupplyContracts.AnyAsync(newer =>
+        if (contract.ContractMode != "PREHARVEST_V2" && !excludedBatchId.HasValue && await db.SupplyContracts.AnyAsync(newer =>
                 newer.SupplierId == contract.SupplierId
+                && newer.ContractMode == "LEGACY_PERIODIC"
                 && newer.CropTypeId == contract.CropTypeId
                 && (newer.ContractStatus == "APPROVED" || newer.ContractStatus == "CANCELLATION_REJECTED")
                 && newer.StartDate <= today
@@ -247,6 +249,11 @@ public class ProductBatchRepository(AppDbContext db, TimeProvider? timeProvider 
 
         var (periodStart, periodEnd) = SupplyContractQuotaPeriod.GetBounds(
             contract.StartDate, contract.EndDate, contract.DeliveryPeriod, deliveryDate);
+        if (contract.ContractMode == "PREHARVEST_V2")
+        {
+            await ProcurementFulfillment.ValidateAsync(db, batch, batch.WeightInKg, false, ct);
+            return;
+        }
         var allocations = await db.ProductBatches.AsNoTracking()
             .Where(x => x.SupplyContractId == contract.SupplyContractId
                 && (!excludedBatchId.HasValue || x.ProductBatchId != excludedBatchId.Value)

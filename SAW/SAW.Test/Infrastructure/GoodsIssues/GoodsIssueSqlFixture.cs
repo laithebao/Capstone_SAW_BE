@@ -24,6 +24,7 @@ public sealed class GoodsIssueSqlFixture : IAsyncLifetime
             foreach (var operation in new FixGoodsIssueWorkflowTriggers().UpOperations.Cast<SqlOperation>())
                 await db.Database.ExecuteSqlRawAsync(operation.Sql);
             await transaction.CommitAsync();
+            foreach (var command in ProcurementAndWeightSql.Commands) await db.Database.ExecuteSqlRawAsync(command);
         }
         catch (Exception error) { await Picking.Database.CleanupAfterInitializationFailureAsync(error); throw; }
     }

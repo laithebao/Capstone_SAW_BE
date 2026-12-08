@@ -14,8 +14,8 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
         string email, string verificationToken, CancellationToken cancellationToken)
     {
         var verificationUrl = BuildUrl(configuration["Smtp:EmailVerificationUrl"], verificationToken);
-        return SendAsync(email, "Verify your SAW account",
-            $"Use this link to verify your email (valid for 24 hours):\n{verificationUrl}", cancellationToken);
+        return SendAsync(email, "Xác thực email tài khoản SAW",
+            $"Vui lòng mở liên kết sau để xác thực email. Liên kết có giới hạn thời gian và chỉ dành cho tài khoản nhận thư; không chuyển tiếp cho người khác:\n{verificationUrl}", cancellationToken);
     }
 
     public Task SendPasswordResetAsync(string email, string resetToken, CancellationToken cancellationToken)

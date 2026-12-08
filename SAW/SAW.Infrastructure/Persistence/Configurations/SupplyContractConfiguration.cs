@@ -15,13 +15,13 @@ public sealed class SupplyContractConfiguration : IEntityTypeConfiguration<Suppl
             table.HasCheckConstraint("CK_SUPPLY_CONTRACT_DeliveryQuantity",
                 "[DeliveryQuantityKg] > 0");
             table.HasCheckConstraint("CK_SUPPLY_CONTRACT_DeliveryPeriod",
-                "[DeliveryPeriod] IN ('WEEK','MONTH')");
+                "([ContractMode] = 'LEGACY_PERIODIC' AND [DeliveryPeriod] IN ('WEEK','MONTH')) OR ([ContractMode] = 'PREHARVEST_V2' AND [DeliveryPeriod] = 'ONCE')");
             table.HasCheckConstraint("CK_SUPPLY_CONTRACT_UnitPrice",
                 "[UnitPriceVndPerKg] > 0");
             table.HasCheckConstraint("CK_SUPPLY_CONTRACT_DateRange",
                 "[EndDate] >= [StartDate]");
             table.HasCheckConstraint("CK_SUPPLY_CONTRACT_Status",
-                "[ContractStatus] IN ('PENDING_SUPPLIER','SUPPLIER_REJECTED','PENDING_ADMIN','ADMIN_REJECTED','APPROVED','CANCELLATION_REQUESTED','PENDING_ADMIN_CANCELLATION','CANCELLATION_REJECTED','CANCELLED')");
+                "[ContractStatus] IN ('PENDING_WAREHOUSE','PENDING_SUPPLIER','SUPPLIER_REJECTED','PENDING_ADMIN','ADMIN_REJECTED','APPROVED','CANCELLATION_REQUESTED','PENDING_ADMIN_CANCELLATION','CANCELLATION_REJECTED','CANCELLED')");
         });
 
         builder.HasKey(x => x.SupplyContractId);
@@ -31,7 +31,7 @@ public sealed class SupplyContractConfiguration : IEntityTypeConfiguration<Suppl
         builder.Property(x => x.SupplierId).HasColumnName("SupplierID").IsRequired();
         builder.Property(x => x.CropTypeId).HasColumnName("CropTypeID").IsRequired();
         builder.Property(x => x.QualityGrade).HasMaxLength(5);
-        builder.Property(x => x.DeliveryQuantityKg).HasPrecision(18, 2).IsRequired();
+        builder.Property(x => x.DeliveryQuantityKg).HasPrecision(19, 3).IsRequired();
         builder.Property(x => x.DeliveryPeriod).HasMaxLength(10).IsRequired();
         builder.Property(x => x.UnitPriceVndPerKg).HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.StartDate).IsRequired();

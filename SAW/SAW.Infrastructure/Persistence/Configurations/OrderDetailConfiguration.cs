@@ -8,7 +8,7 @@ public class OrderDetailConfiguration : IEntityTypeConfiguration<OrderDetail>
 {
     public void Configure(EntityTypeBuilder<OrderDetail> builder)
     {
-        builder.ToTable("ORDER_DETAIL");
+        builder.ToTable("ORDER_DETAIL", t => t.UseSqlOutputClause(false));
         builder.HasKey(x => x.OrderDetailId);
         builder.Property(x => x.OrderDetailId).HasColumnName("OrderDetailID").UseIdentityColumn();
         builder.Property(x => x.PurchaseOrderId).HasColumnName("PurchaseOrderID").IsRequired();

@@ -2,6 +2,9 @@ namespace SAW.Domain.Entities;
 
 public class StockAdjustment
 {
+    public string ScopeType { get; set; } = "BATCH";
+    public long? ScopeOrderDetailId { get; set; }
+    public long? FollowUpOfAdjustmentId { get; set; }
     public long StockAdjustmentId { get; set; }
     public string AdjustmentCode { get; set; } = default!;
 

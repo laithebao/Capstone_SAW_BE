@@ -23,11 +23,15 @@ public sealed class StockAdjustmentsController(StockAdjustmentService service) :
     [HttpGet("locations")]
     public async Task<IActionResult> Locations(CancellationToken ct) => Ok(ApiResponse<IReadOnlyList<AdjustmentLocation>>.Success(await service.LocationsAsync(ct)));
     [HttpGet("batches/{id:long}/scope")]
-    public async Task<IActionResult> Scope(long id, string kind, long? inventoryId, CancellationToken ct) =>
-        Ok(ApiResponse<AdjustmentScope>.Success(await service.ScopeAsync(id, kind, inventoryId, ct)));
+    public async Task<IActionResult> Scope(long id, string kind, long? inventoryId, CancellationToken ct, long? orderId = null, long? lineId = null) =>
+        Ok(ApiResponse<AdjustmentScope>.Success(orderId != null && lineId != null
+            ? await service.OrderScopeAsync(id, kind, inventoryId, orderId.Value, lineId.Value, ct)
+            : orderId != null || lineId != null ? throw new BadRequestException("Thiếu phạm vi đơn hàng.") : await service.ScopeAsync(id, kind, inventoryId, ct)));
     [HttpPost]
     public async Task<IActionResult> Create(CreateStockAdjustmentRequest request, CancellationToken ct) =>
         Ok(ApiResponse<AdjustmentDetail>.Success(StockAdjustmentStaffView.Detail(await service.CreateAsync(request, Actor(), ct)), "Đã gửi yêu cầu chờ Warehouse Manager duyệt; tồn kho chưa thay đổi."));
+    [HttpGet("{id:long}/quarantine-scope")]
+    public async Task<IActionResult> QuarantineScope(long id, CancellationToken ct) => Ok(ApiResponse<AdjustmentScope>.Success(await service.QuarantineScopeAsync(id, ct)));
     [HttpPost("images")]
     [RequestSizeLimit(11 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 11 * 1024 * 1024)]

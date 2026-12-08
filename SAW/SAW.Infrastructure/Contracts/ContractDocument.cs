@@ -8,8 +8,9 @@ namespace SAW.Infrastructure.Contracts;
 
 public static class ContractDocument
 {
-    public static SupplyContractRevision Build(SupplyContract c, Supplier? s, CropType? crop, IConfiguration? config)
+    public static SupplyContractRevision Build(SupplyContract c, Supplier? s, CropType? crop, IConfiguration? config, Account? buyerAccount = null)
     {
+        if (c.ContractMode == "PREHARVEST_V2") return PreharvestDocument.Build(c, s, crop, config, buyerAccount);
         string BuyerValue(string field, string fallback)
         {
             var value = config?[$"SupplyContracts:Buyer:{field}"];

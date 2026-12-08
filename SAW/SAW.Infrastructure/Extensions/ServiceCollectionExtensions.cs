@@ -90,6 +90,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IQrCodeRepository, QrCodeRepository>();
         services.AddScoped<ITraceabilityRepository, TraceabilityRepository>();
         services.AddScoped<ISupplyContractRepository, SupplyContractRepository>();
+        services.AddScoped<SAW.Infrastructure.Contracts.ContractConsentService>();
+        services.AddScoped<SAW.Infrastructure.Contracts.ContractIssueService>();
+        services.AddHostedService<SAW.Infrastructure.Contracts.ContractEvidenceCleanupWorker>();
+        services.AddScoped<SAW.Application.Features.DistributorOrders.IWeightAmendmentService, SAW.Infrastructure.Repositories.WeightAmendmentService>();
         services.AddSingleton(configuration.GetSection("QrCode").Get<QrCodeOptions>() ?? new QrCodeOptions());
         services.AddSingleton(configuration.GetSection("Cloudinary").Get<CloudinaryOptions>() ?? new CloudinaryOptions());
         services.AddSingleton<IQrCodeRenderer, PngQrCodeRenderer>();
