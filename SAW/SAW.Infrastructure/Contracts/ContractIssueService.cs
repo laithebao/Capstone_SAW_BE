@@ -134,12 +134,8 @@ public sealed class ContractIssueService(AppDbContext db, IConfiguration config)
 
     public async Task ReviewAsync(long id, long requestId, int actor, ContractIssueReview request, CancellationToken ct)
     {
-        if (request.Decision is not ("APPROVED" or "REJECTED" or "NEED_MORE_EVIDENCE") || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 2000
-            || request.NextAction is not ("DELIVER" or "SUPPLEMENT" or "DISCUSS_EXTENSION" or "DISCUSS_TERMINATION" or "REMEDY"))
-            throw new BadRequestException("Cần quyết định, lý do/nội dung bổ sung và hành động tiếp theo hợp lệ.");
-        if (request.Decision != "NEED_MORE_EVIDENCE" && (request.WaiveShortfall is null || request.AcceptRemaining is null)
-            || request.Decision != "APPROVED" && request.WaiveShortfall == true)
-            throw new BadRequestException("Cần quyết định riêng về miễn nghĩa vụ và tiếp nhận; chỉ miễn khi chấp thuận bằng chứng.");
+        if (request.Decision is not ("APPROVED" or "REJECTED" or "NEED_MORE_EVIDENCE") || string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 2000)
+            throw new BadRequestException("Vui lòng chọn kết quả xem xét và ghi rõ lý do (tối đa 2.000 ký tự).");
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -151,23 +147,24 @@ public sealed class ContractIssueService(AppDbContext db, IConfiguration config)
             if (row.State != "PENDING_REVIEW") throw new ConflictException("Báo cáo đã được xử lý; vui lòng tải lại.");
             var revision = await db.SupplyContractRevisions.SingleAsync(r => r.Id == row.ContractRevisionId, ct);
             if (revision.Revision != contract.Revision) throw new ConflictException("Báo cáo thuộc phiên bản hợp đồng cũ.");
-            if (row.ExpectedQuantityKg > contract.DeliveryQuantityKg && (request.WaiveShortfall == true || request.AcceptRemaining == true))
+            if (row.ExpectedQuantityKg > contract.DeliveryQuantityKg && request.Decision == "APPROVED")
                 throw new ConflictException("Mua sản lượng vượt cam kết cần thỏa thuận sửa đổi được hai bên xác nhận; không thể duyệt như miễn thiếu hụt.");
-            if (row.ExpectedQuantityKg == 0 && request.AcceptRemaining == true)
-                throw new BadRequestException("Không có hàng để tiếp nhận; cần thảo luận gia hạn hoặc chấm dứt, không tạo lô 0 kg.");
             if (request.Decision == "APPROVED") {
                 if (row.Evidence.Count == 0) throw new ConflictException("Hồ sơ thiếu bằng chứng gốc.");
                 foreach (var item in row.Evidence) await EvidencePathAsync(item, ct);
             }
             row.State = request.Decision; row.ReviewedAt = DateTime.UtcNow; row.ReviewedByAccountId = actor;
-            row.ReviewReason = request.Reason.Trim(); row.NextAction = request.NextAction;
-            row.WaiveShortfall = request.Decision == "NEED_MORE_EVIDENCE" ? null : request.WaiveShortfall;
-            row.AcceptRemaining = request.Decision == "NEED_MORE_EVIDENCE" ? null : request.AcceptRemaining;
+            row.ReviewReason = request.Reason.Trim();
+            row.NextAction = request.Decision == "APPROVED" ? row.ExpectedQuantityKg > 0 ? "DELIVER" : "DISCUSS_TERMINATION" : "SUPPLEMENT";
+            // One decision controls both the shortage allowance and the permitted delivery.
+            // Legacy client flags are not allowed to create contradictory decisions.
+            row.WaiveShortfall = request.Decision == "NEED_MORE_EVIDENCE" ? null : request.Decision == "APPROVED";
+            row.AcceptRemaining = request.Decision == "NEED_MORE_EVIDENCE" ? null : request.Decision == "APPROVED" && row.ExpectedQuantityKg > 0;
             row.WaivedQuantityKg = row.WaiveShortfall == true ? Math.Max(0, contract.DeliveryQuantityKg - row.ExpectedQuantityKg) : 0;
-            row.PermittedDeliveryKg = row.AcceptRemaining == true ? row.ExpectedQuantityKg : null;
+            row.PermittedDeliveryKg = request.Decision == "APPROVED" ? row.ExpectedQuantityKg : null;
             var supplier = await db.Suppliers.SingleAsync(s => s.SupplierId == contract.SupplierId, ct);
             await NotifyAsync(supplier.AccountId, row, "Kết quả xem xét sự cố hợp đồng " + contract.ContractCode,
-                $"{(request.Decision == "APPROVED" ? "Chấp thuận bằng chứng" : request.Decision == "REJECTED" ? "Từ chối bằng chứng" : "Cần bổ sung bằng chứng")}: {row.ReviewReason}\nMiễn phần thiếu: {row.WaivedQuantityKg} kg. Tiếp nhận phần hàng còn lại: {(row.AcceptRemaining == true ? "Đồng ý theo khối lượng đã xem xét, vẫn cần kiểm nhận và QC" : row.AcceptRemaining == false ? "Không đồng ý" : "Chưa quyết định")}. Hành động tiếp theo: {NextActionLabel(row.NextAction)}.", ct);
+                $"{(request.Decision == "APPROVED" ? "Chấp thuận bằng chứng" : request.Decision == "REJECTED" ? "Không chấp thuận bằng chứng" : "Cần bổ sung bằng chứng")}: {row.ReviewReason}\n{(request.Decision == "APPROVED" ? $"Sản lượng được duyệt giao: {row.ExpectedQuantityKg:0.###} kg. Phần thiếu được miễn: {row.WaivedQuantityKg:0.###} kg." : "Chưa được gửi lô có sản lượng thiếu ngoài dung sai. Vui lòng bổ sung bằng chứng để được xem xét lại.")}", ct);
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         });
     }

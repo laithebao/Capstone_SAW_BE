@@ -157,9 +157,12 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
         var received = await db.GoodsReceipts.Where(r => r.ProductBatch.SupplyContractId == id && r.ReceiptStatus == "COMMITTED").SumAsync(r => (decimal?)r.WeightInKg, ct) ?? 0m;
         var waived = await db.ContractIssueRequests.Where(r => r.SupplyContractId == id && r.State == "APPROVED" && r.WaiveShortfall == true)
             .OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0m;
+        var latestQuantityReview = await db.ContractIssueRequests.AsNoTracking().Where(r => r.SupplyContractId == id && r.State == "APPROVED")
+            .OrderByDescending(r => r.Id).Select(r => new { r.State, r.PermittedDeliveryKg }).FirstOrDefaultAsync(ct);
         return detail with
         {
             ContractMode = contractData.ContractMode, Procurement = terms, ReceivedQuantityKg = received, WaivedQuantityKg = waived,
+            ApprovedDeliveryQuantityKg = latestQuantityReview?.State == "APPROVED" ? latestQuantityReview.PermittedDeliveryKg : null,
             SupplyObligationComplete = terms is not null && received > 0m
                 && (waived > 0m ? received >= contractData.DeliveryQuantityKg - waived : received >= contractData.DeliveryQuantityKg * (100m - terms.QuantityTolerancePercent) / 100m),
             Confirmations = await (from confirmation in db.ContractConfirmations
@@ -227,6 +230,7 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 x.EndDate,
                 x.ContractMode,
                 x.ExpectedDeliveryDate,
+                x.ProcurementTermsJson,
                 x.CreatedAt
             })
             .ToListAsync(ct);
@@ -258,6 +262,12 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 && b.BatchStatus != "CANCELLED" && b.BatchStatus != "REJECTED" && b.BatchStatus != "DELETED", ct);
             var waived = contract.ContractMode == "PREHARVEST_V2" ? await db.ContractIssueRequests.Where(r => r.SupplyContractId == contract.SupplyContractId && r.State == "APPROVED" && r.WaiveShortfall == true)
                 .OrderByDescending(r => r.Id).Select(r => (decimal?)r.WaivedQuantityKg).FirstOrDefaultAsync(ct) ?? 0 : 0;
+            var latestQuantityReview = contract.ContractMode == "PREHARVEST_V2" ? await db.ContractIssueRequests.AsNoTracking()
+                .Where(r => r.SupplyContractId == contract.SupplyContractId && r.State == "APPROVED").OrderByDescending(r => r.Id)
+                .Select(r => new { r.State, r.PermittedDeliveryKg }).FirstOrDefaultAsync(ct) : null;
+            var approvedDelivery = latestQuantityReview?.State == "APPROVED" ? latestQuantityReview.PermittedDeliveryKg : null;
+            var deliveryTarget = approvedDelivery ?? contract.DeliveryQuantityKg;
+            var procurement = contract.ProcurementTermsJson is null ? null : JsonSerializer.Deserialize<ProcurementTerms>(contract.ProcurementTermsJson);
             result.Add(new SupplyContractBatchOption(
                 contract.SupplyContractId,
                 contract.ContractCode,
@@ -266,7 +276,7 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 contract.CategoryName,
                 contract.DeliveryQuantityKg,
                 used,
-                Math.Max(0m, contract.DeliveryQuantityKg - used),
+                Math.Max(0m, deliveryTarget - used),
                 contract.DeliveryPeriod,
                 contract.UnitPriceVndPerKg,
                 contract.StartDate,
@@ -278,7 +288,8 @@ public sealed class SupplyContractRepository(AppDbContext db, IConfiguration? co
                 PendingQuantityKg = pending,
                 OutstandingQuantityKg = Math.Max(0m, contract.DeliveryQuantityKg - delivered - waived),
                 ContractMode = contract.ContractMode, WaivedQuantityKg = waived, ExpectedDeliveryDate = contract.ExpectedDeliveryDate,
-                CanDeclare = !singleBatch && contract.DeliveryQuantityKg > delivered + waived,
+                ApprovedDeliveryQuantityKg = approvedDelivery, QuantityTolerancePercent = procurement?.QuantityTolerancePercent ?? 10m,
+                CanDeclare = !singleBatch && (contract.ContractMode == "PREHARVEST_V2" ? deliveryTarget > 0 : contract.DeliveryQuantityKg > delivered + waived),
                 DeclarationLockReason = singleBatch ? "Hợp đồng thu mua một lần đã có lô đang xử lý hoặc đã nhập kho. Không chia cam kết thành nhiều lô." : null
             });
         }

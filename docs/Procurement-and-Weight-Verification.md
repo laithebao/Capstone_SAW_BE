@@ -1,6 +1,6 @@
 # Procurement and weight purchasing — impact matrix and execution record
 
-Audit started 2026-12-08 (Asia/Ho_Chi_Minh). The primary and additional user requirements apply together. No commit, push, merge, deployment or migration of the main database is authorized by this task.
+Audit started 2026-12-08 (Asia/Ho_Chi_Minh). The primary requirements, additional requirements and subsequent user corrections are recorded together. The initial implementation used isolated databases; later user instructions separately authorized the local database migration and branch pushes. Production deployment remains outside this record.
 
 ## Impact matrix (recorded before implementation)
 
@@ -43,6 +43,10 @@ The authoritative machine-readable record is `test-results/PROCUREMENT_AND_WEIGH
 ## Local database update and naming
 
 ### Simplified contract form correction
+
+The subsequent crop-review correction replaces independent waiver/receiving controls with one evidence decision and reason. Pending/rejected evidence cannot authorize a below-tolerance declaration. Approval sets the reported delivery quantity and waives its shortfall; the 1,000 → 500 kg case is covered by a real SQL test, including attempts to forge legacy flags or declare a different quantity. The supplier screen now displays approved kg instead of inventory progress; contract lists omit the redundant effective-state caption, and report dialogs omit receipt/empty harvest/delivery rows. Programmatic contract/unit updates do not validate untouched fields, and invalid numeric input uses Vietnamese messages. The real browser scenario additionally verifies a single review selector and no premature NaN/date errors while switching Kg/Bao/Thùng. Goods receipt relies on QC eligibility after intake and does not reopen evidence review.
+
+Latest verification of that correction: **88 feature/model/SQL tests passed, 0 failed, 0 skipped**, including a later pending crop report not preventing storage of an already accepted QC-passed delivery; **94 FE tests passed**; BE/FE builds and typecheck passed. The updated real browser case passed through OTP, evidence rejection/resubmission/approval, permitted delivery display and package-unit switches. Changed files have no new lint findings; the contract page retains its existing 2 errors/2 warnings. Initial SQL attempts exposed a case-sensitive assertion against the translated evidence message; it was corrected without changing the shipment rule, and final runs passed. Logs: `D:/SAWAuditArtifacts/procurement-crop-decision-*`; screenshots: `D:/SAWAuditArtifacts/PROCUREMENT_CROP_DECISION_BROWSER/`. Fixture database cleanup was verified at zero remaining databases; no rewrite of signed documents or additional main-database migration was performed.
 
 The form now retains supplier/crop, quantity, unit price, effective/deadline dates, tolerance and optional additional terms. Standard payment, delivery, packaging and quality clauses stay in the document. Warehouse identity comes from configuration; the creating manager's name/email identifies the buyer actor. Harvest/delivery dates are optional rather than empty strings sent to DateOnly parameters. Preview displays the full draft immediately on opening the form, updates partial selections/inputs, retains the document while updating, cancels stale requests and exposes a retry for real API failures. Completing the form is required only when creating the contract.
 

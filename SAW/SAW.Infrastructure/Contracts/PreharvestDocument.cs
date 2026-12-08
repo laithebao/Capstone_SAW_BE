@@ -90,9 +90,9 @@ internal static class PreharvestDocument
 
             Điều 6. Dung sai và thiếu hụt
             Dung sai thiếu sản lượng thỏa thuận: {p?.QuantityTolerancePercent}%. Sản lượng đạt từ {100m - (p?.QuantityTolerancePercent ?? 10m)}% cam kết nằm trong dung sai và có thể gửi lô để kiểm nhận; dưới mức này Bên B phải gửi bằng chứng thiếu sản lượng tại hồ sơ hợp đồng trước khi gửi lô.
-            Trong dung sai: lượng thực tế đạt chất lượng và nghiệm thu có thể hoàn thành nghĩa vụ số lượng. Ngoài dung sai: Bên B báo cáo nguyên nhân và bằng chứng; yêu cầu miễn phần thiếu được xem xét riêng với quyết định tiếp nhận hàng còn lại.
-            Không chấp thuận bằng chứng không tự động làm hủy hợp đồng hoặc từ chối hàng phù hợp. Không được miễn vượt lượng đã phê duyệt. Nếu lượng cân/QC thấp hơn quyết định tiếp nhận trước đó, phải đánh giá lại.
-            {(p?.SevereShortfallThresholdPercent > 0 ? $"Theo điều khoản riêng đã lưu: dưới {p.SevereShortfallThresholdPercent}% cam kết cần quyết định tiếp nhận cho đúng lượng thực tế." : "")} Mất trắng không tạo lô 0 kg; hai bên trao đổi khắc phục hoặc chấm dứt theo quy trình.
+            Ngoài dung sai: Bên B báo cáo sản lượng thực tế và bằng chứng. Khi Bên A chấp thuận, sản lượng được phép giao là số lượng trong báo cáo và phần thiếu tương ứng được miễn; không cần một quyết định tiếp nhận riêng.
+            Báo cáo chưa được duyệt, bị từ chối hoặc cần bổ sung chưa cho phép gửi lô thiếu ngoài dung sai. Nếu số lượng thay đổi, Bên B cập nhật bằng chứng để được xem xét trước khi chuyển kiểm định chất lượng.
+            Sau khi tiếp nhận và chuyển QC, lô được kiểm tra chất lượng đạt hoặc không đạt. Chỉ hàng đạt điều kiện và xác nhận nhập kho mới làm tăng tồn kho. Mất trắng không tạo lô 0 kg; hai bên trao đổi khắc phục hoặc chấm dứt theo quy trình.
 
             Điều 7. Sản lượng vượt cam kết
             Bên A không bắt buộc nhận phần dư. Số lượng và giá mua thêm cần thỏa thuận hợp lệ được hai bên xác nhận trước khi tiếp nhận; không tự tăng sản lượng cam kết.
@@ -126,7 +126,7 @@ internal static class PreharvestDocument
             Administrator: kết quả và thời điểm phê duyệt nội bộ được lưu riêng. Các bằng chứng này không thay đổi nội dung được hai bên xác nhận.
             """;
         return new SupplyContractRevision { Contract = c, SupplyContractId = c.SupplyContractId, Revision = c.Revision,
-            TemplateVersion = "SAW-PREHARVEST-3", SentAt = now, Content = content,
+            TemplateVersion = "SAW-PREHARVEST-4", SentAt = now, Content = content,
             ContentHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))),
             SnapshotJson = JsonSerializer.Serialize(new { Buyer = new { Name = Buyer("Name"), TaxCode = Buyer("TaxCode"), Address = Buyer("Address"), Representative = buyerAccount?.FullName, Email = buyerAccount?.Email?.Trim(), SigningAccountId = buyerAccount?.AccountId, SigningAccountName = buyerAccount?.FullName, Contact = Buyer("Contact") },
                 Supplier = new { supplier?.SupplierName, supplier?.TaxCode, supplier?.Address, supplier?.LegalRepresentative, supplier?.ContactPerson, supplier?.Email, supplier?.PhoneNumber },

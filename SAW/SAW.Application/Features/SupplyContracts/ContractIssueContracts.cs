@@ -5,8 +5,8 @@ namespace SAW.Application.Features.SupplyContracts;
 public sealed record ContractIssueSubmission(string IssueType, DateOnly OccurredOn, decimal ExpectedQuantityKg,
     string Reason, string Description, string ProposedResolution, long? PreviousRequestId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ContractIssueReview(string Decision, bool? WaiveShortfall, bool? AcceptRemaining,
-    string Reason, string NextAction);
+public sealed record ContractIssueReview(string Decision, bool? WaiveShortfall = null, bool? AcceptRemaining = null,
+    string Reason = "", string? NextAction = null);
 public sealed record ContractEvidenceUpload(string FileName, string ContentType, byte[] Content);
 public sealed record ContractEvidenceInfo(Guid Id, string FileName, string ContentType, long Size, string Checksum);
 public sealed record ContractIssueInfo(long Id, long? PreviousRequestId, string IssueType, DateOnly OccurredOn,

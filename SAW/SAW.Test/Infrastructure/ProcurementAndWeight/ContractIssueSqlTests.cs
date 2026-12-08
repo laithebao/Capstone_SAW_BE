@@ -28,14 +28,15 @@ public sealed partial class ContractConsentSqlTests
         await new SupplyContractRepository(db,Config).ApproveByAdminAsync(admin.AccountId,contract,default);
     }
     [ReceivingSqlFact]
-    public async Task Evidence_decision_and_remaining_goods_acceptance_are_independent_and_immutable()
+    public async Task Rejected_evidence_cannot_authorize_delivery_and_the_review_remains_immutable()
     {
         var c=await ArrangeAsync();await ApproveAsync(c.Id,c.Manager,c.Supplier,c.Hash);
         await using var db=fixture.Database.Context();var service=new ContractIssueService(db,EvidenceConfig);
         var id=await service.SubmitAsync(c.Id,c.Supplier,new("LOW_YIELD",DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)),48,"Verified occurrence","Isolated crop report","Discuss remaining delivery"),[Image("first"),Image("second")],default);
         var before=Assert.Single(await service.ListAsync(c.Id,c.Manager,"WAREHOUSE_MANAGER",default));Assert.Equal(2,before.Evidence.Count);Assert.Equal("SEVERE",before.Classification);
-        await service.ReviewAsync(c.Id,id,c.Manager,new("REJECTED",false,true,"Evidence does not excuse shortfall; accept 48kg subject to QC","DELIVER"),default);
-        var result=Assert.Single(await service.ListAsync(c.Id,c.Supplier,"SUPPLIER",default));Assert.Equal("REJECTED",result.State);Assert.False(result.WaiveShortfall);Assert.True(result.AcceptRemaining);Assert.Equal(0,result.WaivedQuantityKg);Assert.Equal(48,result.PermittedDeliveryKg);
+        await service.ReviewAsync(c.Id,id,c.Manager,new("REJECTED",false,true,"Evidence rejected; sending the 48kg crop is not authorized","DELIVER"),default);
+        var result=Assert.Single(await service.ListAsync(c.Id,c.Supplier,"SUPPLIER",default));Assert.Equal("REJECTED",result.State);Assert.False(result.WaiveShortfall);Assert.False(result.AcceptRemaining);Assert.Equal(0,result.WaivedQuantityKg);Assert.Null(result.PermittedDeliveryKg);
+        await Assert.ThrowsAsync<ConflictException>(()=>DeclareAsync(c.Id,c.Supplier,48));
         Assert.False((await new SupplyContractRepository(db,Config).GetAsync(c.Supplier,"SUPPLIER",c.Id,default)).SupplyObligationComplete);
         await Assert.ThrowsAsync<ConflictException>(()=>service.ReviewAsync(c.Id,id,c.Manager,new("APPROVED",true,true,"Cannot rewrite decision","DELIVER"),default));
         await Assert.ThrowsAnyAsync<Exception>(()=>db.Database.ExecuteSqlInterpolatedAsync($"UPDATE CONTRACT_ISSUE_REQUEST SET ReviewReason=N'tamper' WHERE Id={id}"));
@@ -65,8 +66,10 @@ public sealed partial class ContractConsentSqlTests
         await Assert.ThrowsAsync<BadRequestException>(()=>service.SubmitAsync(c.Id,c.Supplier,input,[new("forged.png","image/png",[137,80,78,71,13,10,26,10,0])],default));
         var stranger=await ArrangeAsync();await Assert.ThrowsAsync<NotFoundException>(()=>service.SubmitAsync(c.Id,stranger.Supplier,input,[Image("stranger")],default));
         var report=await service.SubmitAsync(c.Id,c.Supplier,input,[Image("total loss")],default);
-        await Assert.ThrowsAsync<BadRequestException>(()=>service.ReviewAsync(c.Id,report,c.Manager,new("APPROVED",true,true,"No goods","DISCUSS_TERMINATION"),default));
-        await service.ReviewAsync(c.Id,report,c.Manager,new("APPROVED",true,false,"Discuss mutual termination; no zero batch","DISCUSS_TERMINATION"),default);
+        await service.ReviewAsync(c.Id,report,c.Manager,new("APPROVED",true,true,"Discuss mutual termination; no zero batch","DISCUSS_TERMINATION"),default);
+        var review=Assert.Single(await service.ListAsync(c.Id,c.Supplier,"SUPPLIER",default));
+        Assert.False(review.AcceptRemaining);Assert.Equal(0,review.PermittedDeliveryKg);
+        Assert.False(Assert.Single(await new SupplyContractRepository(db,Config).GetEligibleForBatchAsync(c.Supplier,Today.AddDays(1),default),r=>r.Id==c.Id).CanDeclare);
         Assert.Equal("APPROVED",(await db.SupplyContracts.AsNoTracking().SingleAsync(x=>x.SupplyContractId==c.Id)).ContractStatus);
         Assert.False((await new SupplyContractRepository(db,Config).GetAsync(c.Supplier,"SUPPLIER",c.Id,default)).SupplyObligationComplete);
     }

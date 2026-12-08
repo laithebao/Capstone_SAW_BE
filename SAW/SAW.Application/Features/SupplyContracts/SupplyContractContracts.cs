@@ -72,6 +72,7 @@ public sealed record SupplyContractDetail(
     public IReadOnlyList<ContractConfirmationInfo> Confirmations { get; init; } = [];
     public decimal ReceivedQuantityKg { get; init; }
     public decimal WaivedQuantityKg { get; init; }
+    public decimal? ApprovedDeliveryQuantityKg { get; init; }
     public bool SupplyObligationComplete { get; init; }
     public string? DocumentContent { get; init; }
     public string? DocumentHash { get; init; }
@@ -114,6 +115,8 @@ public sealed record SupplyContractBatchOption(
     public decimal OutstandingQuantityKg { get; init; }
     public string ContractMode { get; init; } = "LEGACY_PERIODIC";
     public decimal WaivedQuantityKg { get; init; }
+    public decimal? ApprovedDeliveryQuantityKg { get; init; }
+    public decimal QuantityTolerancePercent { get; init; } = 10m;
     public DateOnly? ExpectedDeliveryDate { get; init; }
     public bool CanDeclare { get; init; } = true;
     public string? DeclarationLockReason { get; init; }

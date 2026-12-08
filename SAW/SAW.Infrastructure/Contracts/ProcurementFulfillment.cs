@@ -23,18 +23,14 @@ internal static class ProcurementFulfillment
         if (weight > contract.DeliveryQuantityKg) throw new ConflictException("Phần vượt cam kết cần thỏa thuận sửa đổi được hai bên xác nhận.");
         var report = await db.ContractIssueRequests.AsNoTracking().Where(r => r.SupplyContractId == id)
             .OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+        if (report?.State == "APPROVED" && report.PermittedDeliveryKg is { } approvedQuantity && approvedQuantity != weight)
+            throw new ConflictException($"Sản lượng phải khớp {approvedQuantity:0.###} kg đã được duyệt. Nếu sản lượng thực tế thay đổi, hãy cập nhật bằng chứng trước khi chuyển kiểm định chất lượng.");
         var severity = terms.Classify(contract.DeliveryQuantityKg, weight);
-        if (!receiving && severity is ("SHORTFALL" or "SEVERE") && report is null)
-            throw new ConflictException("Sản lượng ngoài dung sai. Hãy gửi báo cáo sự cố và bằng chứng tại chi tiết hợp đồng trước khi khai báo lô.");
-        if (receiving && severity == "SEVERE" && (report?.AcceptRemaining != true || report.PermittedDeliveryKg != weight))
-            throw new ConflictException("Sản lượng cân thực tế dưới ngưỡng nghiêm trọng hoặc khác quyết định trước đó. Cần báo cáo và quyết định tiếp nhận riêng của quản lý kho cho đúng khối lượng này.");
-        if (report?.AcceptRemaining == false && report.ReviewedAt != null)
-            throw new ConflictException("Quản lý kho chưa chấp thuận tiếp nhận phần hàng này. Xem lý do trong báo cáo sự cố và bổ sung/khắc phục.");
-        if (receiving && report?.ReviewedAt != null && report.AcceptRemaining == true && report.PermittedDeliveryKg != weight)
-            throw new ConflictException("Khối lượng cân thực tế khác lượng đã được quyết định tiếp nhận trong báo cáo. Cần xem xét lại cho đúng khối lượng; không tự mở rộng phạm vi chấp thuận.");
-        if (receiving && severity == "SHORTFALL" && report is null)
-            throw new ConflictException("Kiểm nhận phát hiện thiếu ngoài dung sai. Cần nhà cung cấp báo cáo sự cố và bằng chứng; báo cáo đang chờ không tự động bị từ chối.");
-        if (receiving && report?.WaiveShortfall == true && weight < contract.DeliveryQuantityKg - report.WaivedQuantityKg)
-            throw new ConflictException("Khối lượng thực tế thấp hơn lượng đã được chấp thuận khi miễn phần thiếu. Cần xem xét lại nghĩa vụ; không tự miễn thêm.");
+        if (severity is "SHORTFALL" or "SEVERE")
+        {
+            if (report?.State != "APPROVED" || report.AcceptRemaining != true || report.PermittedDeliveryKg is not > 0
+                || !await db.ContractIssueEvidence.AnyAsync(e => e.ContractIssueRequestId == report.Id, ct))
+                throw new ConflictException("Sản lượng thiếu ngoài dung sai. Bằng chứng phải được quản lý kho chấp thuận trước khi gửi lô; báo cáo đang chờ hoặc bị từ chối chưa cho phép giao hàng.");
+        }
     }
 }

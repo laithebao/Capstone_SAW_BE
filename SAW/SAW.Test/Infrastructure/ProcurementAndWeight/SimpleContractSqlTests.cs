@@ -33,7 +33,7 @@ public sealed partial class ContractConsentSqlTests
             var c = await SimpleContractAsync(tolerance);
             await ApproveAsync(c.Id, c.Manager, c.Supplier, c.Hash);
             if (allowed) Assert.True((await DeclareAsync(c.Id, c.Supplier, weight)).ProductBatchId > 0);
-            else Assert.Contains("bằng chứng", (await Assert.ThrowsAsync<ConflictException>(() => DeclareAsync(c.Id, c.Supplier, weight))).Message);
+            else Assert.Contains("bằng chứng", (await Assert.ThrowsAsync<ConflictException>(() => DeclareAsync(c.Id, c.Supplier, weight))).Message, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -45,7 +45,9 @@ public sealed partial class ContractConsentSqlTests
         await Assert.ThrowsAsync<ConflictException>(() => DeclareAsync(c.Id, c.Supplier, 48));
         await using var db = fixture.Database.Context();
         var reports = new ContractIssueService(db, EvidenceConfig);
-        await reports.SubmitAsync(c.Id, c.Supplier, new("LOW_YIELD", Today, 48, "Crop shortfall", "Actual expected quantity is 48 kg", "Deliver remaining crop"), [Image("Actual remaining crop")], default);
+        var report=await reports.SubmitAsync(c.Id, c.Supplier, new("LOW_YIELD", Today, 48, "Crop shortfall", "Actual expected quantity is 48 kg", "Deliver remaining crop"), [Image("Actual remaining crop")], default);
+        await Assert.ThrowsAsync<ConflictException>(() => DeclareAsync(c.Id, c.Supplier, 48));
+        await reports.ReviewAsync(c.Id,report,c.Manager,new("APPROVED",Reason:"Approve the reported 48kg"),default);
         var batch = await DeclareAsync(c.Id, c.Supplier, 48);
         await ReceiveAsync(batch, 48);
         Assert.Equal(48, (await db.ProductBatches.AsNoTracking().SingleAsync(b => b.ProductBatchId == batch.ProductBatchId)).WeightInKg);

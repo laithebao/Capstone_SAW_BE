@@ -56,7 +56,7 @@ public sealed partial class ContractConsentSqlTests
         var hash=proof.RootElement.GetProperty("expectedHash").GetString();Assert.Equal(hash,(await db.SupplyContractRevisions.SingleAsync(r=>r.SupplyContractId==testedId)).ContentHash);
         var confirmations=await db.ContractConfirmations.Where(x=>x.SupplyContractId==testedId).ToListAsync();Assert.Equal(2,confirmations.Count);Assert.All(confirmations,x=>Assert.Equal(hash,x.ContentHash));
         var reports=await db.ContractIssueRequests.Include(r=>r.Evidence).Where(r=>r.SupplyContractId==testedId).OrderBy(r=>r.Id).ToListAsync();Assert.Equal(2,reports.Count);
-        Assert.Equal("REJECTED",reports[0].State);Assert.False(reports[0].WaiveShortfall);Assert.True(reports[0].AcceptRemaining);
+        Assert.Equal("REJECTED",reports[0].State);Assert.False(reports[0].WaiveShortfall);Assert.False(reports[0].AcceptRemaining);
         var report=reports[1];Assert.Equal(reports[0].Id,report.PreviousRequestId);Assert.Equal("APPROVED",report.State);Assert.True(report.WaiveShortfall);Assert.True(report.AcceptRemaining);Assert.Equal(52,report.WaivedQuantityKg);Assert.Equal(48,report.PermittedDeliveryKg);Assert.Equal(2,report.Evidence.Count);
         Assert.False(await db.ProductBatches.AnyAsync(b=>b.SupplyContractId==testedId));
         Assert.False(await db.GoodsReceipts.AnyAsync(r=>r.ProductBatch.SupplyContractId==testedId));
