@@ -153,6 +153,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<OpenAIEmbeddingService>();
         services.AddSingleton<QdrantKnowledgeStore>();
         services.AddSingleton<KnowledgeBaseService>();
+        services.AddSingleton<IKnowledgeRetriever>(sp => sp.GetRequiredService<KnowledgeBaseService>());
 
         // Seed or refresh the collection during startup.
         services.AddHostedService<KnowledgeBaseIndexingService>();
@@ -174,6 +175,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IForecastModelClient>(sp => aiExecution.UseMafForForecast
             ? sp.GetRequiredService<MafForecastClient>()
             : sp.GetRequiredService<OpenAIForecastClient>());
+        services.AddSingleton(configuration.GetSection("SpoilageRag").Get<SpoilageRagOptions>() ?? new SpoilageRagOptions());
+        services.AddScoped<ForecastRetrievalPlanner>();
         services.AddScoped<ForecastInputCollector>();
         services.AddScoped<ISpoilageForecastService, SpoilageForecastService>();
 

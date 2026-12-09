@@ -227,7 +227,7 @@ public sealed class MafOpenAIIntegrationTests
     [Fact]
     public async Task Forecast_RequestsStrictSchemaInOneResponse()
     {
-        const string json = """{"forecasts":[{"productBatchId":1,"riskLevel":"HIGH","recommendation":"Kiểm tra nhiệt độ."}]}""";
+        const string json = """{"assessments":[{"productBatchId":1,"atRisk":false,"causes":[],"actions":[],"dataGaps":[],"notAtRiskReason":"Nhiệt độ trong dải.","notAtRiskEvidence":[]}]}""";
         using var handler = new ResponsesHandler(TextResponse(json));
         using var http = new HttpClient(handler);
         var client = new MafForecastClient(http, Options, NullLogger<MafForecastClient>.Instance);
@@ -237,14 +237,16 @@ public sealed class MafOpenAIIntegrationTests
         result.Json.Should().Be(json);
         result.Model.Should().Be("gpt-6-luna-snapshot");
         var payload = handler.Requests.Should().ContainSingle().Subject;
-        payload["max_output_tokens"]!.GetValue<int>().Should().Be(4096);
+        payload["max_output_tokens"]!.GetValue<int>().Should().Be(8192);
         var format = payload["text"]!["format"]!;
         format["type"]!.GetValue<string>().Should().Be("json_schema");
         format["strict"]!.GetValue<bool>().Should().BeTrue();
-        var schema = format["schema"]!["properties"]!["forecasts"]!["items"]!;
+        var schema = format["schema"]!["properties"]!["assessments"]!["items"]!;
         schema["required"]!.AsArray().Select(item => item!.GetValue<string>())
-            .Should().Contain(["productBatchId", "recommendation", "actions"]);
+            .Should().Contain(["productBatchId", "atRisk", "causes", "actions"]);
         schema["properties"]!["spoilageRiskScore"].Should().BeNull();
+        schema["properties"]!["riskLevel"].Should().BeNull();
+        schema["properties"]!["predictedLossPercent"].Should().BeNull();
     }
 
     [Theory]

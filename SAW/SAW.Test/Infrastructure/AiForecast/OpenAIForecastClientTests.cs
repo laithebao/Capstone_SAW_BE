@@ -15,7 +15,7 @@ public sealed class OpenAIForecastClientTests
     [Fact]
     public async Task GenerateAsync_RequestsStrictSchemaAndReturnsForecastJsonAndModel()
     {
-        const string forecast = """{"forecasts":[{"productBatchId":1,"riskLevel":"HIGH","recommendation":"Kiểm tra nhiệt độ."}]}""";
+        const string forecast = """{"assessments":[{"productBatchId":1,"atRisk":false,"causes":[],"actions":[],"dataGaps":[],"notAtRiskReason":"Nhiệt độ trong dải.","notAtRiskEvidence":[]}]}""";
         using var http = CreateHttpClient(request =>
         {
             request.RequestUri.Should().Be(new Uri("https://api.openai.com/v1/responses"));
@@ -25,7 +25,7 @@ public sealed class OpenAIForecastClientTests
             var body = JsonNode.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!;
             body["model"]!.GetValue<string>().Should().Be("gpt-6-luna");
             body["store"]!.GetValue<bool>().Should().BeFalse();
-            body["max_output_tokens"]!.GetValue<int>().Should().Be(4096);
+            body["max_output_tokens"]!.GetValue<int>().Should().Be(8192);
             body["instructions"]!.GetValue<string>().Should().Be("Quy tắc dự báo");
             body["input"]!.GetValue<string>().Should().Be("Dữ liệu lô kiểm thử");
             var format = body["text"]!["format"]!;
@@ -33,12 +33,19 @@ public sealed class OpenAIForecastClientTests
             format["strict"]!.GetValue<bool>().Should().BeTrue();
             var schema = format["schema"]!;
             schema["additionalProperties"]!.GetValue<bool>().Should().BeFalse();
-            schema["required"]!.AsArray().Select(node => node!.GetValue<string>()).Should().Equal("forecasts");
-            var forecastSchema = schema["properties"]!["forecasts"]!["items"]!;
-            forecastSchema["required"]!.AsArray().Select(node => node!.GetValue<string>())
-                .Should().Contain(["productBatchId", "recommendation", "actions"]);
-            forecastSchema["properties"]!["spoilageRiskScore"].Should().BeNull();
-            forecastSchema["properties"]!["actions"]!["items"]!["additionalProperties"]!.GetValue<bool>().Should().BeFalse();
+            schema["required"]!.AsArray().Select(node => node!.GetValue<string>()).Should().Equal("assessments");
+            var assessmentSchema = schema["properties"]!["assessments"]!["items"]!;
+            assessmentSchema["required"]!.AsArray().Select(node => node!.GetValue<string>())
+                .Should().Contain(["productBatchId", "atRisk", "causes", "actions", "dataGaps", "notAtRiskReason"]);
+            foreach (var removed in new[] { "riskLevel", "predictedLossPercent", "safeStorageRemainingDays", "forecastHorizonDays", "spoilageRiskScore" })
+                assessmentSchema["properties"]![removed].Should().BeNull(removed);
+            assessmentSchema["properties"]!["actions"]!["items"]!["additionalProperties"]!.GetValue<bool>().Should().BeFalse();
+            var actionProps = assessmentSchema["properties"]!["actions"]!["items"]!["properties"]!;
+            actionProps["actionCode"]!["enum"]!.AsArray()
+                .Select(node => node!.GetValue<string>()).Should().Equal(ForecastActionCatalog.Codes);
+            actionProps["ownerRole"].Should().BeNull();
+            var cause = assessmentSchema["properties"]!["causes"]!["items"]!;
+            cause["required"]!.AsArray().Select(node => node!.GetValue<string>()).Should().Equal("text", "evidence", "citations");
 
             return $$"""
                 {"status":"completed","model":"gpt-6-luna-snapshot","output":[

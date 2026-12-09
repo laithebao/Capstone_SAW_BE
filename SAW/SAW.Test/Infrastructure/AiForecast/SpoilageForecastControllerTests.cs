@@ -26,18 +26,6 @@ public sealed class SpoilageForecastControllerTests
     }
 
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(-5, 1)]
-    [InlineData(10, 10)]
-    [InlineData(100, 50)]
-    public async Task HighRiskRequestClampsLimitBeforeCallingService(int requested, int expected)
-    {
-        var service = new Mock<ISpoilageForecastService>(MockBehavior.Strict);
-        service.Setup(s => s.GetHighRiskBatchesAsync(expected, It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        Assert.IsType<OkObjectResult>(await Controller(service.Object).GetHighRiskBatches(requested)); service.VerifyAll();
-    }
-
-    [Theory]
     [InlineData(0)]
     [InlineData(-10)]
     public async Task InvalidBatchDoesNotQueryHistoryOrLatest(long id)
@@ -59,13 +47,30 @@ public sealed class SpoilageForecastControllerTests
     [Theory]
     [InlineData(null, 200)]
     [InlineData("Provider unavailable", 502)]
-    public async Task GenerationMapsProviderFailureToBadGatewayAndEmptySuccessToOk(string? error, int expected)
+    public async Task GenerationMapsProviderFailureToBadGatewayAndEnvelopeToOk(string? error, int expected)
     {
+        var envelope = error is null ? new SpoilageForecastEnvelope(2, 2, 0, DateTimeOffset.UtcNow, []) : null;
         var service = new Mock<ISpoilageForecastService>(MockBehavior.Strict);
-        service.Setup(s => s.GenerateForecastsAsync(It.IsAny<CancellationToken>())).ReturnsAsync((Array.Empty<SpoilageForecastResponse>(), error));
+        service.Setup(s => s.GenerateForecastsAsync(It.IsAny<CancellationToken>())).ReturnsAsync((envelope, error));
         var response = Assert.IsAssignableFrom<ObjectResult>(await Controller(service.Object).GenerateForecasts(default)); Assert.Equal(expected, response.StatusCode);
         if (error is not null) { var body = Assert.IsType<ApiResponse<object>>(response.Value); Assert.False(body.IsSuccess); Assert.Equal(error, body.Message); }
+        else Assert.Same(envelope, Assert.IsType<ApiResponse<SpoilageForecastEnvelope>>(response.Value).Data);
     }
+
+    [Fact]
+    public async Task GetLatestReturnsStoredEnvelopeWithoutCallingModel()
+    {
+        var envelope = new SpoilageForecastEnvelope(3, 1, 2, null, []);
+        var service = new Mock<ISpoilageForecastService>(MockBehavior.Strict);
+        service.Setup(s => s.GetLatestForecastsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(envelope);
+        var response = Assert.IsType<OkObjectResult>(await Controller(service.Object).GetLatestForecasts(default));
+        Assert.Same(envelope, Assert.IsType<ApiResponse<SpoilageForecastEnvelope>>(response.Value).Data);
+        service.Verify(s => s.GenerateForecastsAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void ControllerExposesNoHighRiskEndpoint() =>
+        Assert.Null(typeof(SpoilageForecastController).GetMethod("GetHighRiskBatches"));
 
     [Theory]
     [InlineData(null)]
