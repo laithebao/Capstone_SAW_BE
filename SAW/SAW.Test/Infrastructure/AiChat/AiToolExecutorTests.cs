@@ -3,7 +3,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using SAW.Application.Exceptions;
 using SAW.Application.Features.DistributorOrders;
+using SAW.Domain.Entities;
 using SAW.Infrastructure.AiChat;
 using SAW.Infrastructure.AiChat.Rag;
 using SAW.Infrastructure.Persistence;
@@ -122,6 +124,48 @@ public sealed class AiToolExecutorTests
         var result = await _executor.ExecuteAsync("SearchSaleLots", JsonNode.Parse(args), 1, CancellationToken.None);
 
         ExtractError(result).Should().Contain("tra cứu lô đang bán không hợp lệ");
+    }
+
+    [Theory]
+    [InlineData("GetBatchSummary")]
+    [InlineData("GetBatchQcReport")]
+    public async Task ExecuteAsync_BatchTools_ReturnDataOnlyWhenDistributorMayViewLot(string tool)
+    {
+        await using var db = SeedLot(out var batchId);
+        var orders = new Mock<IDistributorOrderService>(MockBehavior.Strict);
+        orders.Setup(o => o.CanViewLotAsync(7, batchId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        orders.Setup(o => o.CanViewLotAsync(8, batchId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        orders.Setup(o => o.CanViewLotAsync(9, batchId, It.IsAny<CancellationToken>())).ThrowsAsync(new ForbiddenException("inactive"));
+        var executor = new AiToolExecutor(db, NullLogger<AiToolExecutor>.Instance, null!, orders.Object);
+        var args = JsonNode.Parse("""{"batchCode":"B-CHAT"}""");
+
+        var allowed = JsonNode.Parse(await executor.ExecuteAsync(tool, args, 7, CancellationToken.None))!;
+        // The in-memory DB has no completed QC inspection; access was still granted for the allowed distributor.
+        allowed["message"]?.GetValue<string>().Should().NotContain("mở bán");
+
+        foreach (var denied in new[] { 8, 9 })
+        {
+            var result = JsonNode.Parse(await executor.ExecuteAsync(tool, args, denied, CancellationToken.None))!;
+            result["found"]!.GetValue<bool>().Should().BeFalse();
+            result["message"]!.GetValue<string>().Should().Contain("không được mở bán").And.Contain("chưa từng mua");
+            result.AsObject().ContainsKey("data").Should().BeFalse();
+        }
+    }
+
+    private static AppDbContext SeedLot(out long batchId)
+    {
+        var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var batch = new ProductBatch
+        {
+            BatchCode = "B-CHAT", ProductName = "Mango", Unit = "kg", BatchStatus = "IN_STOCK", QualityGrade = "A", WeightInKg = 100,
+            CropType = new CropType { CropCode = "MANGO", CropName = "Mango", CategoryName = "Fruit", IsActive = true },
+            Supplier = new Supplier { SupplierCode = "S1", SupplierName = "Supplier", TaxCode = "1234567890", ContactPerson = "C", Address = "A" },
+            GrowingArea = new GrowingArea { AreaName = "Area", Region = "South", Province = "P", District = "D", Ward = "W" }
+        };
+        db.ProductBatches.Add(batch);
+        db.SaveChanges();
+        batchId = batch.ProductBatchId;
+        return db;
     }
 
     private static string ExtractError(string json)

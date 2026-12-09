@@ -44,6 +44,8 @@ public sealed class DistributorOrderService(IDistributorOrderRepository reposito
     { ValidateQuery(query); return repository.CatalogAsync(accountId, query with { Search = query.Search?.Trim() }, ct, sort); }
     public Task<DistributorLotDetail> LotAsync(int accountId, long id, CancellationToken ct)
     { ValidateId(id); return repository.LotAsync(accountId, id, ct); }
+    public Task<bool> CanViewLotAsync(int accountId, long id, CancellationToken ct) =>
+        id <= 0 ? Task.FromResult(false) : repository.CanViewLotAsync(accountId, id, ct);
     public Task<DistributorPage<DistributorOrderSummary>> ListAsync(int accountId, DistributorQuery query, CancellationToken ct)
     { ValidateQuery(query); return repository.ListAsync(accountId, query with { Search = query.Search?.Trim() }, ct); }
     public Task<DistributorOrderDetail> GetAsync(int accountId, long id, CancellationToken ct)

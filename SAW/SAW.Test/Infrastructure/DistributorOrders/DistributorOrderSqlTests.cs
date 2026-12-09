@@ -294,6 +294,27 @@ public sealed class DistributorOrderSqlTests : IClassFixture<DistributorSqlFixtu
     }
 
     [ReceivingSqlFact]
+    public async Task CanViewLot_AllowsOnlySaleableLotsOrLotsThisDistributorOrdered()
+    {
+        var buyer = await BuyerAsync(); var other = await BuyerAsync();
+        var onSale = await LotAsync(); var ordered = await LotAsync(); var neverOnSale = await LotAsync();
+        var repo = Repository();
+        await repo.CreateAsync(buyer, Request(ordered), default);
+        await using (var db = fixture.Context())
+        {
+            (await db.BatchSaleOffers.FindAsync(ordered.BatchId))!.IsPublished = false;
+            (await db.BatchSaleOffers.FindAsync(neverOnSale.BatchId))!.IsPublished = false;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(await repo.CanViewLotAsync(buyer, onSale.BatchId, default));
+        Assert.True(await repo.CanViewLotAsync(other, onSale.BatchId, default));
+        Assert.True(await repo.CanViewLotAsync(buyer, ordered.BatchId, default));
+        Assert.False(await repo.CanViewLotAsync(other, ordered.BatchId, default));
+        Assert.False(await repo.CanViewLotAsync(buyer, neverOnSale.BatchId, default));
+    }
+
+    [ReceivingSqlFact]
     public async Task Catalog_PriceSortRanksAllMatchingSaleableLotsBeforePaging()
     {
         var buyer = await BuyerAsync();

@@ -1,7 +1,7 @@
 # Ý Nghĩa Hạng Chất Lượng (A–E) — Dành cho Nhà Phân Phối
 
 ## Hạng chất lượng nói lên điều gì?
-Mỗi lô hàng trên hệ thống SAW đều đã qua kiểm định chất lượng độc lập bởi QC Staff trước khi hiển thị cho nhà phân phối. Hạng chất lượng là kết quả tổng hợp của toàn bộ quá trình kiểm tra đó.
+Mỗi lô được bán trên SAW đã có phiếu kiểm định QC hoàn thành, kết quả PASS, do QC Staff thực hiện trước khi nhập kho. Hạng chất lượng A–E là kết quả tổng hợp các tiêu chí của phiếu đó. Chatbot chỉ cung cấp hạng của lô đang mở bán hoặc lô chính nhà phân phối này đã mua.
 
 | Hạng | Ý nghĩa thực tế | Nên mua không? |
 |---|---|---|
@@ -12,13 +12,12 @@ Mỗi lô hàng trên hệ thống SAW đều đã qua kiểm định chất lư
 | **E** | Chất lượng tối thiểu hợp lệ — đạt đúng ngưỡng tối thiểu | Cân nhắc kỹ, phù hợp phân phối giá thấp |
 
 ## Hạng tổng thể được tính như thế nào?
-Hạng tổng thể = hạng thấp nhất trong tất cả các tiêu chí kiểm định.
-Ví dụ: Nếu một lô xoài đạt hạng A về độ tươi, màu sắc, nhưng hạng C về tỷ lệ hư hỏng bề mặt → Hạng tổng thể là **C**.
-Điều này có nghĩa: một tiêu chí yếu kéo hạng cả lô xuống — nhà phân phối cần xem chi tiết QC để biết tiêu chí nào quyết định hạng.
+Hạng tổng thể = hạng thấp nhất trong các tiêu chí kiểu số và văn bản có xếp hạng. Tiêu chí đúng/sai không có hạng nên không tham gia tính hạng, nhưng nếu là tiêu chí nghiêm trọng mà không đạt thì cả lô FAIL và không có hạng.
+Ví dụ: một lô xoài đạt hạng A về độ tươi, màu sắc nhưng hạng C về tỷ lệ hư hỏng bề mặt → hạng tổng thể là **C**. Một tiêu chí yếu kéo hạng cả lô xuống; xem chi tiết QC để biết tiêu chí nào có hạng thấp nhất.
 
 ## Hạng E vẫn được bán — nên hiểu thế nào?
-Hạng E là hạng thấp nhất **hợp lệ** — lô đã qua QC và được phép phân phối.
-Tuy nhiên, nên hỏi AI: "Tiêu chí nào khiến lô này chỉ đạt hạng E?" để hiểu rõ hơn trước khi mua.
+Hạng E là hạng thấp nhất **hợp lệ** — lô đã PASS QC và được phép bán nếu đủ các điều kiện mở bán khác.
+Có thể hỏi AI: "Tiêu chí nào khiến lô này chỉ đạt hạng E?" để xem các tiêu chí có hạng thấp nhất trong báo cáo QC trước khi mua.
 
-## Lô nào KHÔNG xuất hiện trong danh sách?
-Lô không đạt QC (**kết quả FAIL**) bị loại hoàn toàn — không hiển thị cho nhà phân phối, không thể mua. Chỉ những lô đã PASS QC mới xuất hiện.
+## Lô nào KHÔNG xuất hiện trong danh sách bán?
+Lô không đạt QC (kết quả FAIL, trạng thái REJECTED) không bao giờ được bán. Để xuất hiện trong danh mục, lô còn cần: kết quả QC gần nhất là PASS và hạng khớp hạng của lô, trạng thái IN_STOCK, còn hạn, còn khối lượng khả dụng, đã được quản lý đặt giá và công bố bán. Xem thêm tài liệu về trạng thái lô.

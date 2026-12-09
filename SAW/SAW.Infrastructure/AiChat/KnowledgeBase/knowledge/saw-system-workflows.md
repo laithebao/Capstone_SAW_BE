@@ -16,7 +16,7 @@ Tài liệu nội bộ, viết từ mã nguồn SAW, không phải tài liệu b
 
 [VAI TRÒ SUPPLIER] SUPPLIER (nhà cung cấp): cập nhật hồ sơ, khai báo lô nông sản theo hợp đồng cung ứng còn hiệu lực (loại nông sản, khối lượng, ngày thu hoạch, hạn công bố, dải nhiệt ẩm kỳ vọng, đóng gói), theo dõi trạng thái lô, hủy lô khi còn ở bước đầu, xác nhận hoặc từ chối hợp đồng, yêu cầu hủy hợp đồng. Nhà cung cấp không thấy tồn kho và không can thiệp xử lý hao hụt sau khi lô đã nhập kho.
 
-[VAI TRÒ DISTRIBUTOR] DISTRIBUTOR (nhà phân phối, khách mua): xem danh mục lô đang công bố bán, đặt đơn theo khối lượng, hủy đơn khi còn cho phép, xác nhận đã nhận hàng, từ chối nhận hàng kèm ảnh bằng chứng, phản hồi đề xuất điều chỉnh khối lượng và giá, hỏi trợ lý AI tư vấn mua hàng. Chỉ thấy và thao tác đơn của chính mình. Khách không thấy lô chưa công bố hoặc đã dừng bán.
+[VAI TRÒ DISTRIBUTOR] DISTRIBUTOR (nhà phân phối, khách mua): xem danh mục lô đang công bố bán, đặt đơn theo khối lượng, hủy đơn khi còn cho phép, xác nhận đã nhận hàng, từ chối nhận hàng kèm ảnh bằng chứng, phản hồi đề xuất điều chỉnh khối lượng và giá, hỏi trợ lý AI tư vấn mua hàng. Chỉ thấy và thao tác đơn của chính mình. Khách không thấy lô chưa công bố hoặc đã dừng bán, trừ lô chính khách đã từng đặt mua. Trợ lý AI của khách cũng chỉ tra cứu thông tin và báo cáo QC của lô đang mở bán hoặc lô khách đã mua.
 
 ## 2. Dữ liệu gốc: loại nông sản, dải bảo quản, hạn
 

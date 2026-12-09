@@ -7,6 +7,7 @@ using Moq;
 using SAW.Application.Features.DistributorOrders;
 using SAW.Domain.Entities;
 using SAW.Infrastructure.AiChat;
+using SAW.Infrastructure.Repositories;
 using SAW.Test.Infrastructure.ProductBatches;
 
 namespace SAW.Test.Infrastructure.AiChat;
@@ -18,14 +19,20 @@ public sealed class AiToolAuthorizationSqlTests(ReceivingSqlFixture fixture) : I
     {
         var visible = await fixture.BatchAsync();
         var privateLot = await fixture.BatchAsync();
+        var unlisted = await fixture.BatchAsync();
         await using var db = fixture.Context();
         db.Attach(visible);
+        // A stock status alone is not enough: this lot is never on sale and nobody ordered it.
+        db.Attach(unlisted);
+        unlisted.BatchStatus = "IN_STOCK";
         visible.BatchStatus = "IN_STOCK";
+        visible.QualityGrade = "A";
         foreach (var batch in new[] { visible, privateLot })
         {
             var inspection = fixture.Inspection(batch.ProductBatchId, "COMPLETED");
             inspection.CompletedAt = inspection.StartedAt.AddMinutes(1);
             inspection.QcResult = "PASS";
+            inspection.QualityGrade = "A";
             db.QcInspections.Add(inspection);
         }
 
@@ -48,8 +55,22 @@ public sealed class AiToolAuthorizationSqlTests(ReceivingSqlFixture fixture) : I
                 1, 100, 'lot', 0, 0)
             """);
 
+        var location = new WarehouseLocation { LocationCode = Guid.NewGuid().ToString("N")[..20], ZoneName = "Test storage", LocationStatus = "ACTIVE" };
+        db.WarehouseLocations.Add(location);
+        await db.SaveChangesAsync();
+        // This fixture creates AvailableQuantity as a regular column, so EF cannot omit it on insert.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO INVENTORY (ProductBatchID, WarehouseLocationID, QuantityOnHand, ReservedQuantity, Unit, AvailableQuantity)
+            VALUES ({visible.ProductBatchId}, {location.WarehouseLocationId}, 100, 0, 'kg', 100)
+            """);
+        db.BatchSaleOffers.Add(new BatchSaleOffer { ProductBatchId = visible.ProductBatchId, WholeLotPrice = 1500123m, PricePer100Kg = 1500000m,
+            PricingMode = WeightPurchasePolicy.Version, IsPublished = true, UpdatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        var options = new DbContextOptionsBuilder<SAW.Infrastructure.Persistence.AppDbContext>()
+            .UseSqlServer(fixture.ConnectionString, sql => sql.EnableRetryOnFailure()).Options;
         var tools = new AiToolExecutor(db, NullLogger<AiToolExecutor>.Instance, null!,
-            new Mock<IDistributorOrderService>(MockBehavior.Strict).Object);
+            new DistributorOrderService(new DistributorOrderRepository(options, new Microsoft.AspNetCore.Http.HttpContextAccessor())));
         foreach (var tool in new[] { "GetBatchSummary", "GetBatchQcReport" })
         {
             var publicResult = await ExecuteAsync(tool, visible.BatchCode, otherBuyer.AccountId);
@@ -64,6 +85,14 @@ public sealed class AiToolAuthorizationSqlTests(ReceivingSqlFixture fixture) : I
             var denied = await ExecuteAsync(tool, privateId, otherBuyer.AccountId);
             denied["found"]!.GetValue<bool>().Should().BeFalse(tool);
             denied.AsObject().ContainsKey("data").Should().BeFalse();
+
+            var unlistedId = unlisted.ProductBatchId.ToString(CultureInfo.InvariantCulture);
+            foreach (var account in new[] { owner.AccountId, otherBuyer.AccountId })
+            {
+                var hidden = await ExecuteAsync(tool, unlistedId, account);
+                hidden["found"]!.GetValue<bool>().Should().BeFalse(tool);
+                hidden.AsObject().ContainsKey("data").Should().BeFalse();
+            }
         }
 
         async Task<JsonNode> ExecuteAsync(string tool, string batchCode, int accountId)
@@ -77,7 +106,7 @@ public sealed class AiToolAuthorizationSqlTests(ReceivingSqlFixture fixture) : I
     {
         DistributorCode = name,
         DistributorName = name,
-        TaxCode = name,
+        TaxCode = name, ProfileStatus = "ACTIVE",
         Account = new Account
         {
             Role = role, Username = name, FullName = name, Email = $"{name}@test.invalid",
