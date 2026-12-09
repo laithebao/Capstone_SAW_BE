@@ -8,6 +8,7 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
 {
     internal const string HttpClientName = "QdrantKnowledgeBase";
     private const string ProfileField = "embedding_profile";
+    private const string DocTypeField = "doc_type";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -33,6 +34,8 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
         // Qdrant Cloud requires an index on every payload field used in a retrieval filter.
         await SendCompletedWriteAsync($"{path}/index?wait=true",
             new { fieldName = ProfileField, fieldSchema = "keyword" }, ct);
+        await SendCompletedWriteAsync($"{path}/index?wait=true",
+            new { fieldName = DocTypeField, fieldSchema = "keyword" }, ct);
     }
 
     internal Task UploadAsync(string collection, KnowledgeChunk[] chunks, float[][] vectors,
@@ -47,6 +50,8 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
                 chunk.Content,
                 chunk.SourceFile,
                 chunk.ChunkIndex,
+                chunk.Title,
+                chunk.DocType,
                 embeddingProfile = profile
             }
         }).ToArray();
@@ -83,6 +88,35 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
         var points = result.Points ?? throw new JsonException("Qdrant response has no search results.");
         return points.Select(point => (point.Score,
             point.Payload?.Content ?? throw new JsonException("Qdrant result has no chunk content."))).ToArray();
+    }
+
+    /// <summary>
+    /// Tìm kiếm có trả nguồn của từng chunk (file, thứ tự, tiêu đề) và lọc tùy chọn theo loại tài liệu.
+    /// Dùng cho các tính năng cần trích dẫn; <see cref="SearchAsync"/> giữ nguyên cho chatbot.
+    /// </summary>
+    internal async Task<StoredHit[]> SearchWithSourceAsync(float[] vector, int limit,
+        string profile, string? docType, CancellationToken ct)
+    {
+        var result = await SendAsync<QueryResult>(HttpMethod.Post, $"{CollectionPath(CollectionAlias)}/points/query",
+            new
+            {
+                query = vector,
+                filter = ProfileFilter(profile, docType),
+                @params = new { exact = true },
+                limit,
+                withPayload = new[] { "content", "source_file", "chunk_index", "title" }
+            }, ct);
+
+        var points = result.Points ?? throw new JsonException("Qdrant response has no search results.");
+        return points.Select(point =>
+        {
+            var payload = point.Payload ?? throw new JsonException("Qdrant result has no payload.");
+            return new StoredHit(point.Score,
+                payload.Content ?? throw new JsonException("Qdrant result has no chunk content."),
+                payload.SourceFile ?? throw new JsonException("Qdrant result has no source file."),
+                payload.ChunkIndex ?? throw new JsonException("Qdrant result has no chunk index."),
+                payload.Title ?? string.Empty);
+        }).ToArray();
     }
 
     internal async Task<(bool IsReady, int ChunkCount, IReadOnlyList<string> IndexedFiles)> GetStatusAsync(
@@ -143,6 +177,18 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
     private static object ProfileFilter(string profile) =>
         new { must = new[] { new { key = ProfileField, match = new { value = profile } } } };
 
+    private static object ProfileFilter(string profile, string? docType) =>
+        docType is null
+            ? ProfileFilter(profile)
+            : new
+            {
+                must = new[]
+                {
+                    new { key = ProfileField, match = new { value = profile } },
+                    new { key = DocTypeField, match = new { value = docType } }
+                }
+            };
+
     private sealed record QdrantResponse<T>(string Status, [property: JsonRequired] T Result);
     private sealed record AliasList(QdrantAlias[]? Aliases);
     private sealed record QdrantAlias(string AliasName, string CollectionName);
@@ -151,5 +197,7 @@ public sealed class QdrantKnowledgeStore(IHttpClientFactory httpFactory, QdrantO
     private sealed record ScrollResult(StoredPoint[]? Points, JsonElement? NextPageOffset);
     private sealed record ScoredPoint([property: JsonRequired] float Score, PointPayload? Payload);
     private sealed record StoredPoint(PointPayload? Payload);
-    private sealed record PointPayload(string? Content, string? SourceFile);
+    private sealed record PointPayload(string? Content, string? SourceFile, int? ChunkIndex, string? Title);
 }
+
+internal sealed record StoredHit(float Score, string Content, string SourceFile, int ChunkIndex, string Title);

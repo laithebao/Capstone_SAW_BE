@@ -24,3 +24,6 @@ Hủy một đơn giải phóng phần giữ của chính đơn đó, không t�
 ## Mã lô và QR
 
 BatchCode là mã nhận diện lô dùng tra cứu và truy xuất. QR được gắn với lô, giữ ổn định khi nhiều khách mua các phần khác nhau. QR không công khai tài khoản hoặc thông tin đơn riêng của khách khác. Khi cần hỏi về một lô, cung cấp đúng BatchCode.
+
+## Phạm vi tra cứu của trợ lý AI
+Nhà phân phối chỉ hỏi được về lô đang mở bán (đủ điều kiện mở bán ở trên) hoặc lô chính tài khoản đó đã từng đặt mua, kể cả khi lô sau đó đã giữ hàng, xuất hết hoặc ngừng bán. Lô đã ngừng bán mà tài khoản chưa từng mua thì AI không có quyền xem, và không dùng tài liệu hay lịch sử chat để đoán thông tin lô đó. Lô đã mua vẫn xem được nhưng không mua lại được nếu không còn đủ điều kiện mở bán.

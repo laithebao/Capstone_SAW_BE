@@ -142,6 +142,15 @@ public sealed class DistributorOrderRepository(DbContextOptions<AppDbContext> op
             qc?.InspectionStandardVersion.VersionNo, images.GetValueOrDefault(id)) { PricePer100Kg = offer?.PricePer100Kg, PricingMode = offer?.PricingMode ?? "LEGACY_WHOLE_LOT" };
     }
 
+    public async Task<bool> CanViewLotAsync(int accountId, long id, CancellationToken ct)
+    {
+        await using var db = Context();
+        var owner = await OwnerAsync(db, accountId, ct);
+        return await Saleable(db).AnyAsync(o => o.ProductBatchId == id, ct)
+            || await db.OrderDetails.AnyAsync(l => l.RequestedProductBatchId == id
+                && l.PurchaseOrder.DistributorId == owner.DistributorId, ct);
+    }
+
     public async Task<DistributorPage<DistributorOrderSummary>> ListAsync(int accountId, DistributorQuery query, CancellationToken ct)
     {
         await using var db = Context();

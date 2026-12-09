@@ -19,7 +19,7 @@ public sealed class OpenAIOptions
     public int MaxOutputTokens { get; init; } = 2048;
     public string EmbeddingModel { get; init; } = "text-embedding-3-small";
     public int EmbeddingDimensions { get; init; } = 1536;
-    public int ForecastMaxOutputTokens { get; init; } = 4096;
+    public int ForecastMaxOutputTokens { get; init; } = 8192;
     public int ForecastTimeoutSeconds { get; init; } = 90;
     public int ChatRequestTimeoutSeconds { get; init; } = 40;
     public int EmbeddingRequestTimeoutSeconds { get; init; } = 30;

@@ -2,50 +2,91 @@ using System.Text.Json;
 
 namespace SAW.Infrastructure.AiForecast;
 
+/// <summary>
+/// Schema JSON strict cho nhận định của AI. Không có mức rủi ro, phần trăm hao hụt hay điểm số:
+/// AI chỉ nêu lô có nguy cơ hay không, nguyên nhân (kèm bằng chứng) và giải pháp.
+/// </summary>
 internal static class ForecastOutputSchema
 {
-    internal static readonly JsonElement Value = JsonSerializer.Deserialize<JsonElement>("""
+    internal static readonly JsonElement Value = JsonSerializer.Deserialize<JsonElement>(Build());
+
+    private static string Build() => Template.Replace("__ACTION_CODES__",
+        string.Join(", ", ForecastActionCatalog.Codes.Select(c => "\"" + c + "\"")));
+
+    private const string Template = """
         {
           "type": "object",
           "properties": {
-            "forecasts": {
+            "assessments": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
                   "productBatchId": { "type": "integer" },
-                  "predictedLossPercent": { "type": ["number", "null"] },
-                  "safeStorageRemainingDays": { "type": ["integer", "null"] },
-                  "riskLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
-                  "forecastHorizonDays": { "type": "integer" },
-                  "recommendation": { "type": "string" },
+                  "atRisk": { "type": "boolean" },
+                  "causes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": { "type": "string" },
+                        "evidence": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "factKey": { "type": "string" },
+                              "value": { "type": "string" }
+                            },
+                            "required": ["factKey", "value"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "citations": { "type": "array", "items": { "type": "string" } }
+                      },
+                      "required": ["text", "evidence", "citations"],
+                      "additionalProperties": false
+                    }
+                  },
                   "actions": {
                     "type": "array",
                     "items": {
                       "type": "object",
                       "properties": {
-                        "priority": { "type": "string", "enum": ["IMMEDIATE", "URGENT", "RECOMMENDED", "MONITOR"] },
-                        "category": { "type": "string", "enum": ["TEMPERATURE", "HUMIDITY", "ROTATION", "DISPOSAL", "INSPECTION", "TRANSFER", "OTHER"] },
-                        "action": { "type": "string" },
-                        "reason": { "type": "string" },
-                        "deadline": { "type": ["string", "null"] }
+                        "text": { "type": "string" },
+                        "causeIndex": { "type": "integer" },
+                        "actionCode": { "type": "string", "enum": [__ACTION_CODES__] },
+                        "reason": { "type": "string" }
                       },
-                      "required": ["priority", "category", "action", "reason", "deadline"],
+                      "required": ["text", "causeIndex", "actionCode", "reason"],
                       "additionalProperties": false
                     }
                   },
-                  "analysisNotes": { "type": ["string", "null"] }
+                  "dataGaps": { "type": "array", "items": { "type": "string" } },
+                  "notAtRiskReason": { "type": ["string", "null"] },
+                  "notAtRiskEvidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "factKey": { "type": "string" },
+                        "value": { "type": "string" }
+                      },
+                      "required": ["factKey", "value"],
+                      "additionalProperties": false
+                    }
+                  }
                 },
                 "required": [
-                  "productBatchId", "predictedLossPercent", "safeStorageRemainingDays", "riskLevel",
-                  "forecastHorizonDays", "recommendation", "actions", "analysisNotes"
+                  "productBatchId", "atRisk", "causes", "actions", "dataGaps",
+                  "notAtRiskReason", "notAtRiskEvidence"
                 ],
                 "additionalProperties": false
               }
             }
           },
-          "required": ["forecasts"],
+          "required": ["assessments"],
           "additionalProperties": false
         }
-        """);
+        """;
 }

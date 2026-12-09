@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using SAW.Application.Exceptions;
 using SAW.Application.Features.DistributorOrders;
 using SAW.Infrastructure.Persistence;
 
@@ -137,7 +138,7 @@ public sealed class AiToolExecutor(AppDbContext db, ILogger<AiToolExecutor> logg
 
         var canAccess = await CanAccessBatchAsync(batch.batchId, accountId, ct);
         if (!canAccess)
-            return """{ "found": false, "message": "Bạn không có quyền xem thông tin lô hàng này." }""";
+            return """{ "found": false, "message": "Lô hàng này hiện không được mở bán và bạn chưa từng mua lô này nên không thể xem thông tin." }""";
 
         return JsonSerializer.Serialize(new { found = true, data = batch }, JsonOpts);
     }
@@ -161,7 +162,7 @@ public sealed class AiToolExecutor(AppDbContext db, ILogger<AiToolExecutor> logg
 
         var canAccess = await CanAccessBatchAsync(batch.ProductBatchId, accountId, ct);
         if (!canAccess)
-            return """{ "found": false, "message": "Bạn không có quyền xem thông tin kiểm định lô hàng này." }""";
+            return """{ "found": false, "message": "Lô hàng này hiện không được mở bán và bạn chưa từng mua lô này nên không thể xem thông tin kiểm định." }""";
 
         var qc = await db.QcInspections
             .AsNoTracking()
@@ -248,22 +249,18 @@ public sealed class AiToolExecutor(AppDbContext db, ILogger<AiToolExecutor> logg
     }
 
     // ── Shared visibility check ───────────────────────────────────────
+    // A distributor may only ask about lots that are currently on sale (same rule as the catalog)
+    // or that this distributor has ordered before.
     private async Task<bool> CanAccessBatchAsync(long batchId, int accountId, CancellationToken ct)
     {
-        var catalogStatuses = new[]
+        try
         {
-            "APPROVED", "APPROVED_FOR_STORAGE", "RECEIVED", "IN_STOCK",
-            "RESERVED", "PARTIALLY_ISSUED", "ISSUED", "PARTIALLY_RELEASED",
-            "RELEASED", "SOLD_OUT"
-        };
-
-        return await db.ProductBatches.AsNoTracking().AnyAsync(b =>
-            b.ProductBatchId == batchId &&
-            (catalogStatuses.Contains(b.BatchStatus) ||
-             db.Distributors.Any(dist =>
-                 dist.AccountId == accountId &&
-                 dist.PurchaseOrders.Any(o =>
-                     o.OrderDetails.Any(od => od.RequestedProductBatchId == batchId)))), ct);
+            return await distributorOrders.CanViewLotAsync(accountId, batchId, ct);
+        }
+        catch (ForbiddenException)
+        {
+            return false;
+        }
     }
 
     private static string GetBatchIdentifier(JsonNode? args)

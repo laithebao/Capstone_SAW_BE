@@ -64,6 +64,8 @@ public interface IDistributorOrderRepository
     Task<DistributorPage<CatalogLot>> CatalogAsync(int accountId, DistributorQuery query, CancellationToken ct,
         CatalogSort sort = CatalogSort.Newest);
     Task<DistributorLotDetail> LotAsync(int accountId, long id, CancellationToken ct);
+    /// <summary>True when the lot is currently on sale, or the distributor has ordered it before.</summary>
+    Task<bool> CanViewLotAsync(int accountId, long id, CancellationToken ct);
     Task<DistributorPage<DistributorOrderSummary>> ListAsync(int accountId, DistributorQuery query, CancellationToken ct);
     Task<DistributorOrderDetail> GetAsync(int accountId, long id, CancellationToken ct);
     Task<DistributorOrderDetail> CreateAsync(int accountId, CreateDistributorOrderRequest request, CancellationToken ct);
