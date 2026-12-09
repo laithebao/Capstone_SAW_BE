@@ -33,7 +33,7 @@ public sealed class OpenAIForecastClient(HttpClient http, OpenAIOptions options,
                 ["format"] = new JsonObject
                 {
                     ["type"] = "json_schema",
-                    ["name"] = "spoilage_forecast",
+                    ["name"] = "spoilage_risk_assessment",
                     ["strict"] = true,
                     ["schema"] = JsonNode.Parse(ForecastOutputSchema.Value.GetRawText())
                 }

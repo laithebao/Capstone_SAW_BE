@@ -41,6 +41,7 @@ public sealed class AiChatService(
         - Khi người dùng hỏi chi tiết hoặc kiểm định của một lô theo Mã lô (BatchCode):
           + BẮT BUỘC gọi Tool GetBatchSummary hoặc GetBatchQcReport bằng Mã lô.
           + Trình bày CHÍNH XÁC những gì tool trả về (chỉ số QC, ngày thu hoạch, xuất xứ, hạng).
+          + Chỉ được cung cấp thông tin lô đang mở bán hoặc lô chính nhà phân phối này đã từng mua. Nếu tool báo lô không được mở bán và chưa từng mua, thông báo đúng như vậy, không suy đoán hay cung cấp thông tin lô đó từ nguồn khác.
           + Không bịa đặt số liệu hay trạng thái của lô. Nếu thông tin chưa có trong hệ thống: nói rõ "Hệ thống chưa ghi nhận thông tin này cho lô hàng [Mã lô]".
 
         ### 2. KHO TRI THỨC HỆ THỐNG (Từ Tool: SearchKnowledgeBase)

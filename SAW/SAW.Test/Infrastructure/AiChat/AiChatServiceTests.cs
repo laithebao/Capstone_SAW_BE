@@ -92,6 +92,22 @@ public sealed class AiChatServiceTests
     }
 
     [Fact]
+    public async Task SendMessageAsync_SystemPromptLimitsBatchLookupToSaleableOrPreviouslyOrderedLots()
+    {
+        string? instructions = null;
+        ModelCall().Returns((string prompt, IReadOnlyList<(string Role, string Content)> _, string _,
+            int _, Func<string, JsonObject, CancellationToken, Task<string>> _, CancellationToken _) =>
+        {
+            instructions = prompt;
+            return Task.FromResult(new AiChatResponse("Đã nhận.", IsError: false));
+        });
+
+        await CreateService().SendMessageAsync(NewAccountId(), new("Lô PB-1 thế nào?"), default);
+
+        instructions.Should().Contain("đang mở bán hoặc lô chính nhà phân phối này đã từng mua");
+    }
+
+    [Fact]
     public async Task SendMessageAsync_WhenCallerCancels_PropagatesCancellationToModel()
     {
         using var caller = new CancellationTokenSource();

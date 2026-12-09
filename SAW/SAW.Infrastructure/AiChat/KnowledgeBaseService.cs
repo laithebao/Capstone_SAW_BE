@@ -14,7 +14,7 @@ public sealed class KnowledgeBaseService(
     AiChatOptions options,
     OpenAIOptions openAIOptions,
     QdrantKnowledgeStore store,
-    ILogger<KnowledgeBaseService> logger)
+    ILogger<KnowledgeBaseService> logger) : IKnowledgeRetriever
 {
     private const int TopK = 4;
     private const int EmbeddingBatchSize = 16;
@@ -80,6 +80,76 @@ public sealed class KnowledgeBaseService(
         }
     }
 
+    /// <summary>
+    /// Truy hồi các đoạn tài liệu kèm nguồn, lọc theo loại tài liệu và ngưỡng điểm do người gọi quy định.
+    /// Không đổi hành vi của <see cref="SearchAsync"/> (chatbot).
+    /// </summary>
+    public async Task<KnowledgeRetrieval> RetrieveAsync(
+        string query, string? docType, int topK, float minScore, CancellationToken ct = default)
+    {
+        var results = await RetrieveManyAsync([query], docType, topK, minScore, ct);
+        return results[0];
+    }
+
+    /// <summary>
+    /// Như <see cref="RetrieveAsync"/> nhưng embed tất cả query trong một lần gọi.
+    /// Trả về đúng một kết quả cho mỗi query, theo cùng thứ tự.
+    /// </summary>
+    public async Task<IReadOnlyList<KnowledgeRetrieval>> RetrieveManyAsync(
+        IReadOnlyList<string> queries, string? docType, int topK, float minScore, CancellationToken ct = default)
+    {
+        var unavailable = Enumerable.Repeat(KnowledgeRetrieval.Unavailable, queries.Count).ToArray();
+        if (queries.Count == 0 || topK <= 0 || !IsConfigured || queries.Any(string.IsNullOrWhiteSpace))
+            return unavailable;
+
+        var vectors = await embedder.EmbedBatchAsync(queries, ct);
+        if (vectors is null)
+            return unavailable;
+
+        try
+        {
+            var results = new KnowledgeRetrieval[queries.Count];
+            for (var i = 0; i < queries.Count; i++)
+            {
+                var stored = await store.SearchWithSourceAsync(vectors[i], topK, EmbeddingProfile, docType, ct);
+                if (stored.Length == 0)
+                    return unavailable;
+
+                var hits = stored
+                    .Where(hit => hit.Score >= minScore)
+                    .Select(hit => new KnowledgeHit(KnowledgeHit.MakeChunkId(hit.SourceFile, hit.ChunkIndex),
+                        hit.SourceFile, hit.Title, hit.ChunkIndex, hit.Score, hit.Content))
+                    .ToArray();
+                results[i] = new KnowledgeRetrieval(
+                    hits.Length > 0 ? KnowledgeRetrievalStatus.Ok : KnowledgeRetrievalStatus.NoRelevantDocs, hits);
+            }
+
+            return results;
+        }
+        catch (Exception ex) when (IsStoreFailure(ex, ct))
+        {
+            LogStoreFailure(ex);
+            return unavailable;
+        }
+    }
+
+    /// <summary>Tên collection Qdrant đang hoạt động (đại diện cho phiên bản kho tài liệu); null nếu không đọc được.</summary>
+    public async Task<string?> GetActiveCollectionNameAsync(CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+            return null;
+
+        try
+        {
+            return await store.GetActiveCollectionAsync(ct);
+        }
+        catch (Exception ex) when (IsStoreFailure(ex, ct))
+        {
+            LogStoreFailure(ex);
+            return null;
+        }
+    }
+
     internal Task<bool> EnsureIndexAsync(CancellationToken ct) =>
         BuildIndexAsync(initializeOnly: true, ct);
 
@@ -134,7 +204,8 @@ public sealed class KnowledgeBaseService(
                     return false;
                 }
 
-                allChunks.AddRange(chunks.Select((chunk, index) => new KnowledgeChunk(chunk, fileName, index)));
+                var title = DocumentTitle(chunks[0], fileName);
+                allChunks.AddRange(chunks.Select((chunk, index) => new KnowledgeChunk(chunk, fileName, index, title)));
             }
 
             ct.ThrowIfCancellationRequested();
@@ -200,6 +271,14 @@ public sealed class KnowledgeBaseService(
                 _buildLock.Release();
             }
         }
+    }
+
+    // Dòng đầu của chunk đầu tiên là tiêu đề tài liệu (loader đã bỏ ký hiệu "#").
+    private static string DocumentTitle(string firstChunk, string fileName)
+    {
+        var firstLine = firstChunk.Split('\n', 2)[0].Trim();
+        var title = firstLine.Length > 0 ? firstLine : fileName;
+        return title.Length > 150 ? title[..150] : title;
     }
 
     private static string ResolvePath(string path)

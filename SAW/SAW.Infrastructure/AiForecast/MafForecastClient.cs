@@ -32,7 +32,7 @@ public sealed class MafForecastClient(HttpClient http, OpenAIOptions options, IL
             StoredOutputEnabled = false,
             TextOptions = new ResponseTextOptions
             {
-                TextFormat = ResponseTextFormat.CreateJsonSchemaFormat("spoilage_forecast",
+                TextFormat = ResponseTextFormat.CreateJsonSchemaFormat("spoilage_risk_assessment",
                     BinaryData.FromString(ForecastOutputSchema.Value.GetRawText()), jsonSchemaIsStrict: true)
             }
         };

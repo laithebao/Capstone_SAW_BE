@@ -1,7 +1,7 @@
 # Đọc Hiểu Báo Cáo Kiểm Định Chất Lượng — Dành cho Nhà Phân Phối
 
 ## Báo cáo QC gồm những gì?
-Khi xem thông tin một lô hàng, nhà phân phối có thể xem báo cáo kiểm định bao gồm 2 phần: kết quả cảm quan và kết quả phòng lab.
+Với lô đang mở bán hoặc lô mình đã mua, nhà phân phối có thể hỏi AI về báo cáo kiểm định hoàn thành gần nhất của lô, gồm kết quả cảm quan, kết quả phòng lab, từng tiêu chí của bộ tiêu chuẩn và bộ tiêu chuẩn đã dùng. Lô không mở bán và chưa từng mua thì AI không cung cấp.
 
 ## Kết quả cảm quan — QC Staff đánh giá tại kho
 
@@ -19,15 +19,16 @@ Khi xem thông tin một lô hàng, nhà phân phối có thể xem báo cáo ki
 
 | Kết quả | Ý nghĩa cho nhà phân phối |
 |---|---|
-| **Dư lượng hóa chất: PASS** | Thuốc BVTV trong ngưỡng an toàn — hàng đủ điều kiện phân phối |
-| **Dư lượng hóa chất: FAIL** | Vượt ngưỡng — lô bị loại, nhà phân phối sẽ không thấy lô này |
-| **Vi sinh: PASS** | Không phát hiện vi sinh nguy hiểm |
-| **Vi sinh: FAIL** | Phát hiện vi sinh (ghi rõ tên) — lô bị loại ngay |
-| **NOT_TESTED** | Chỉ tiêu này không áp dụng cho loại nông sản này |
+| **Dư lượng hóa chất: PASS** | Kết quả lab dư lượng ở mức đạt |
+| **Dư lượng hóa chất: FAIL** | Không đạt, có ghi giá trị dư lượng và đơn vị; lô thường bị loại khi tiêu chí nghiêm trọng tương ứng không đạt |
+| **Vi sinh: PASS** | Không phát hiện vi sinh gây hại |
+| **Vi sinh: FAIL** | Có ghi tên vi sinh vật; lô thường bị loại khi tiêu chí nghiêm trọng tương ứng không đạt |
+| **NOT_TESTED** | Chỉ tiêu này không được kiểm cho lô này |
+
+Báo cáo còn có tên phòng lab và thời điểm xét nghiệm nếu đã ghi nhận. Lô bị loại không được bán nên nhà phân phối không gặp lô REJECTED trong danh mục.
 
 ## Tiêu chí nào kéo hạng xuống?
-Hệ thống tự động xác định "tiêu chí quyết định hạng" — tiêu chí có điểm thấp nhất.
-Khi AI giải thích kết quả QC một lô, có thể hỏi: *"Tiêu chí nào khiến lô này chỉ đạt hạng C?"* để biết điểm yếu cụ thể và quyết định có nên mua không.
+Hạng tổng thể là hạng thấp nhất trong các tiêu chí kiểu số và văn bản. AI xem criterionDetails (evaluatedGrade, isPassed) để chỉ ra tiêu chí có hạng thấp nhất; hệ thống không có trường riêng gọi là "tiêu chí quyết định hạng". Có thể hỏi: *"Tiêu chí nào khiến lô này chỉ đạt hạng C?"*
 
 ## Câu hỏi thực tế nhà phân phối hay hỏi
 - "Lô [BatchCode] đạt hạng mấy và vì sao?"

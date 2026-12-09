@@ -96,6 +96,7 @@ public sealed class OpenAIEmbeddingServiceTests
             string? activeCollection = hasPrevious ? previousCollection : null;
             string? draft = null;
             var draftDeleted = false;
+            var indexedFields = new List<string>();
             var qdrant = new QdrantOptions
             {
                 Endpoint = "https://test.cloud.qdrant.io", ApiKey = "test-key", CollectionAlias = alias
@@ -137,8 +138,10 @@ public sealed class OpenAIEmbeddingServiceTests
 
                     if (path == $"/collections/{draft}/index")
                     {
-                        body!["field_name"]!.GetValue<string>().Should().Be("embedding_profile");
+                        body!["field_name"]!.GetValue<string>().Should().BeOneOf("embedding_profile", "doc_type");
+                        body["field_schema"]!.GetValue<string>().Should().Be("keyword");
                         request.RequestUri.Query.Should().Be("?wait=true");
+                        indexedFields.Add(body["field_name"]!.GetValue<string>());
                         return completed;
                     }
 
@@ -148,6 +151,11 @@ public sealed class OpenAIEmbeddingServiceTests
                         var points = body!["points"]!.AsArray();
                         points.Select(point => point!["payload"]!["source_file"]!.GetValue<string>())
                             .Should().Equal("01-orders.txt", "02-storage.txt");
+                        // Tệp ở gốc thư mục là tài liệu chung; chỉ thư mục knowledge/ là tài liệu kiến thức.
+                        points.Select(point => point!["payload"]!["doc_type"]!.GetValue<string>())
+                            .Should().OnlyContain(type => type == "general");
+                        points.Select(point => point!["payload"]!["title"]!.GetValue<string>())
+                            .Should().OnlyContain(title => title.Length > 0);
                         return uploadCompleted
                             ? completed
                             : """{"status":"ok","result":{"status":"acknowledged"}}""";
@@ -187,6 +195,8 @@ public sealed class OpenAIEmbeddingServiceTests
             (await CreateKnowledgeBase().BuildIndexAsync()).Should().Be(publish);
             activeCollection.Should().Be(publish ? draft : previousCollection);
             draftDeleted.Should().Be(!publish);
+            if (validEmbeddings)
+                indexedFields.Should().Equal("embedding_profile", "doc_type");
 
             // A fresh backend can search the active alias and reindex unchanged documents without new embeddings.
             var restarted = CreateKnowledgeBase();

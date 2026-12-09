@@ -5,66 +5,48 @@ using SAW.Infrastructure.Persistence;
 namespace SAW.Infrastructure.AiForecast;
 
 /// <summary>
-/// Thu thập toàn bộ dữ liệu lịch sử và hiện tại của lô hàng để AI đánh giá rủi ro hao hụt:
-/// - Thông tin cơ bản và sinh lý của loại cây trồng
-/// - Kết quả kiểm định chất lượng (cảm quan, hóa nghiệm)
-/// - Nhật ký điều kiện môi trường thực tế (nhiệt độ, độ ẩm 72 giờ gần nhất)
-/// - Vị trí lưu kho và dung sai thiết kế
+/// Thu thập dữ liệu để AI đánh giá nguy cơ hao hụt của lô. Chỉ gồm:
+/// - Loại nông sản và dải nhiệt độ, độ ẩm bảo quản chuẩn (của lô hoặc của loại cây)
+/// - Thời gian: ngày thu hoạch, hạn công bố, hạn lưu kho khuyến nghị
+/// - Toàn bộ lịch sử nhật ký nhiệt độ, độ ẩm đã ghi nhận của lô (không cắt theo cửa sổ thời gian)
+/// Không đọc QC, vị trí kho, tồn kho hay đóng gói: các dữ liệu đó không phải căn cứ của chức năng này.
 /// </summary>
 public sealed class ForecastInputCollector(AppDbContext db)
 {
-    private static readonly string[] StorageStatuses =
-        ["APPROVED_FOR_STORAGE", "RECEIVED", "IN_STOCK", "RESERVED", "PARTIALLY_ISSUED", "STORED", "APPROVED"];
+    /// <summary>Giới hạn an toàn số bản ghi nhật ký đọc cho một lô (lấy các bản ghi mới nhất).</summary>
+    internal const int MaxEnvironmentLogs = 20000;
 
+    private const string EligibleStatus = "IN_STOCK";
+
+    /// <summary>Chỉ xét lô đang IN_STOCK và còn tồn kho dương.</summary>
     internal IQueryable<ProductBatch> EligibleBatches =>
         db.ProductBatches
             .AsNoTracking()
-            .Where(b => StorageStatuses.Contains(b.BatchStatus) && b.Inventories.Any(i => i.QuantityOnHand > 0));
+            .Where(b => b.BatchStatus == EligibleStatus && b.Inventories.Any(i => i.QuantityOnHand > 0));
 
     public Task<List<ProductBatch>> ListEligibleBatchesAsync(CancellationToken ct) =>
         EligibleBatches
             .Include(b => b.CropType)
             .Include(b => b.GrowingArea)
             .Include(b => b.Supplier)
-            .OrderBy(b => b.ProductBatchId)
+            .OrderBy(b => b.BatchCode)
+            .ThenBy(b => b.ProductBatchId)
             .ToListAsync(ct);
 
     public async Task<ForecastInputSnapshot> CollectAsync(ProductBatch batch, CancellationToken ct)
     {
         var productBatchId = batch.ProductBatchId;
 
-        // 2. Kết quả kiểm định QC gần nhất đã hoàn tất
-        var qcInspection = await db.QcInspections
-            .AsNoTracking()
-            .Include(q => q.SensoryResult)
-            .Include(q => q.LabResult)
-            .Include(q => q.ResultDetails)
-                .ThenInclude(d => d.InspectionCriterion)
-            .Where(q => q.ProductBatchId == productBatchId && q.InspectionStatus == "COMPLETED")
-            .OrderByDescending(q => q.CompletedAt ?? q.StartedAt)
-            .ThenByDescending(q => q.QcInspectionId)
-            .FirstOrDefaultAsync(ct);
-
-        // 3. Nhật ký môi trường trong 72 giờ qua
-        var cutoff = DateTime.UtcNow.AddHours(-72);
+        // Toàn bộ lịch sử nhật ký môi trường của lô (mới nhất trước); chỉ đọc 3 cột cần thiết.
         var envLogs = await db.EnvironmentLogs
             .AsNoTracking()
-            .Include(e => e.WarehouseLocation)
-            .Where(e => e.ProductBatchId == productBatchId && e.RecordedAt >= cutoff)
+            .Where(e => e.ProductBatchId == productBatchId)
             .OrderByDescending(e => e.RecordedAt)
-            .Take(100)
+            .Select(e => new { e.RecordedAt, e.TemperatureC, e.HumidityPct })
+            .Take(MaxEnvironmentLogs)
             .ToListAsync(ct);
 
-        // 4. Vị trí kho hiện tại của lô hàng
-        var inventories = await db.Inventories
-            .AsNoTracking()
-            .Include(i => i.WarehouseLocation)
-            .Where(i => i.ProductBatchId == productBatchId && i.QuantityOnHand > 0)
-            .OrderByDescending(i => i.QuantityOnHand)
-            .ThenBy(i => i.InventoryId)
-            .ToListAsync(ct);
-
-        // 5. Tính toán các chỉ số thời gian
+        // Các chỉ số thời gian
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var daysFromHarvest = Math.Max(0, today.DayNumber - batch.HarvestDate.DayNumber);
         
@@ -79,41 +61,42 @@ public sealed class ForecastInputCollector(AppDbContext db)
             shelfLifeConsumedPct = Math.Round((decimal)daysFromHarvest / totalShelfLife.Value * 100m, 1);
         }
 
-        // 6. Thống kê môi trường (Min, Max, Avg, số lần lệch ngưỡng)
+        // Thống kê môi trường (Min, Max, Avg, số lần lệch ngưỡng)
         EnvironmentStats? envStats = null;
         if (envLogs.Count > 0)
         {
             var validTemps = envLogs.Select(e => e.TemperatureC).ToList();
             var validHumids = envLogs.Where(e => e.HumidityPct.HasValue).Select(e => e.HumidityPct!.Value).ToList();
 
-            var minExpectedTemp = batch.ExpectedMinTempC ?? batch.CropType?.ExpectedMinTempC;
-            var maxExpectedTemp = batch.ExpectedMaxTempC ?? batch.CropType?.ExpectedMaxTempC;
+            var range = StorageRange.For(batch);
 
-            var deviationCount = envLogs.Count(e =>
-                (minExpectedTemp.HasValue && e.TemperatureC < minExpectedTemp.Value) ||
-                (maxExpectedTemp.HasValue && e.TemperatureC > maxExpectedTemp.Value));
+            var latest = envLogs[0];
+            var oldest = envLogs[^1];
+            var nowUtc = DateTime.UtcNow;
 
             envStats = new EnvironmentStats(
                 AvgTempC: Math.Round(validTemps.Average(), 1),
                 MinTempC: validTemps.Min(),
                 MaxTempC: validTemps.Max(),
                 AvgHumidityPct: validHumids.Count > 0 ? Math.Round(validHumids.Average(), 1) : null,
-                TempDeviationCount: deviationCount,
+                TempDeviationCount: range.HasTempRange ? envLogs.Count(e => range.IsTempOutOfRange(e.TemperatureC)) : null,
                 LogCount: envLogs.Count,
-                PeriodHours: 72
+                HistoryDays: Math.Max(0, (int)(latest.RecordedAt - oldest.RecordedAt).TotalDays),
+                HumidityDeviationCount: range.HasHumidityRange && validHumids.Count > 0
+                    ? validHumids.Count(range.IsHumidityOutOfRange)
+                    : null,
+                LatestTempC: latest.TemperatureC,
+                LatestHumidityPct: latest.HumidityPct,
+                DaysSinceLastLog: Math.Max(0, (int)(nowUtc - latest.RecordedAt).TotalDays)
             );
         }
 
         return new ForecastInputSnapshot(
             Batch: batch,
-            QcInspection: qcInspection,
             EnvStats: envStats,
-            RecentEnvLogs: envLogs.Take(10).ToList(),
-            CurrentLocation: inventories.FirstOrDefault()?.WarehouseLocation,
             DaysFromHarvest: daysFromHarvest,
             DaysUntilExpiry: daysUntilExpiry,
-            ShelfLifeConsumedPct: shelfLifeConsumedPct,
-            QuantityOnHandKg: inventories.Sum(i => i.QuantityOnHand)
+            ShelfLifeConsumedPct: shelfLifeConsumedPct
         );
     }
 }
