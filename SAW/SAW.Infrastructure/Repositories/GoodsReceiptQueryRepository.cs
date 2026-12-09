@@ -41,9 +41,11 @@ public sealed class GoodsReceiptQueryRepository(AppDbContext db) : IGoodsReceipt
     public Task<GoodsReceiptDetail?> GetAsync(long id, CancellationToken ct) => db.GoodsReceipts.AsNoTracking()
         .Where(r => r.GoodsReceiptId == id).Select(Projection).SingleOrDefaultAsync(ct);
 
-    public async Task<GoodsReceiptFilters> FiltersAsync(CancellationToken ct)
+    public Task<GoodsReceiptFilters> FiltersAsync(CancellationToken ct) => ReadFiltersAsync(false, ct);
+    public Task<GoodsReceiptFilters> CreateFiltersAsync(CancellationToken ct) => ReadFiltersAsync(true, ct);
+    private async Task<GoodsReceiptFilters> ReadFiltersAsync(bool eligibleOnly, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(s => s.SupplierName)
+        var suppliers = await db.Suppliers.AsNoTracking().Where(s => !eligibleOnly || EligibleBatches.Any(b => b.SupplierId == s.SupplierId)).OrderBy(s => s.SupplierName)
             .Select(s => new GoodsReceiptOption(s.SupplierId, s.SupplierName)).ToListAsync(ct);
         var locations = await db.WarehouseLocations.AsNoTracking().OrderBy(l => l.LocationCode).Select(l => new
         {
@@ -59,14 +61,15 @@ public sealed class GoodsReceiptQueryRepository(AppDbContext db) : IGoodsReceipt
             l.UnknownUnit || l.MaxWeightKg is null ? null : Math.Max(0, l.MaxWeightKg.Value - l.Used), l.UnknownUnit)).ToList());
     }
 
-    public async Task<GoodsReceiptPage<GoodsReceiptBatch>> EligibleAsync(int? supplierId, string? search, int page, int pageSize, CancellationToken ct)
-    {
-        var rows = db.ProductBatches.AsNoTracking().Where(b => b.BatchStatus == "APPROVED_FOR_STORAGE"
+    private IQueryable<ProductBatch> EligibleBatches => db.ProductBatches.AsNoTracking().Where(b => b.BatchStatus == "APPROVED_FOR_STORAGE"
             && b.VerifiedQuantity > 0 && b.VerifiedWeightInKg > 0 && b.Unit.Trim() != ""
             && !b.GoodsReceipts.Any(r => r.ReceiptStatus == "DRAFT" || r.ReceiptStatus == "COMMITTED")
             && b.QcInspections.OrderByDescending(q => q.StartedAt).ThenByDescending(q => q.QcInspectionId).Take(1)
                 .Any(q => q.InspectionStatus == "COMPLETED" && q.CompletedAt != null && q.QcResult == "PASS"
                     && (q.QualityGrade == "A" || q.QualityGrade == "B" || q.QualityGrade == "C" || q.QualityGrade == "D" || q.QualityGrade == "E") && q.QualityGrade == b.QualityGrade));
+    public async Task<GoodsReceiptPage<GoodsReceiptBatch>> EligibleAsync(int? supplierId, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        var rows = EligibleBatches;
         if (supplierId.HasValue) rows = rows.Where(b => b.SupplierId == supplierId);
         if (!string.IsNullOrEmpty(search)) rows = rows.Where(b => b.BatchCode.Contains(search) || b.ProductName.Contains(search));
         var total = await rows.CountAsync(ct);

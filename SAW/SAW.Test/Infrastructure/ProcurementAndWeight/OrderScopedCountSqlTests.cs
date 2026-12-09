@@ -25,7 +25,7 @@ public sealed partial class WeightPurchaseSqlTests
     private async Task ReviewCount(long id,int manager,string decision="APPROVE")
     {
         var view=await Adjustments().GetReviewAsync(id,default);if(decision=="APPROVE")Assert.True(view.CanApprove,view.ApprovalLockReason);
-        await Adjustments().ReviewAsync(id,new(Guid.NewGuid(),decision,"Verified evidence",view.ReviewSnapshot),manager,default);
+        await Adjustments().ReviewAsync(id,new(Guid.NewGuid(),decision,"Verified evidence",view.ReviewSnapshot) { LinePrices = decision == "APPROVE" ? TestPrices(view) : [] },manager,default);
     }
     private async Task IssuePrepared(long order)
     {
