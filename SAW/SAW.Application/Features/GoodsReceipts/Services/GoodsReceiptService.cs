@@ -27,6 +27,7 @@ public sealed class GoodsReceiptService(IGoodsReceiptQueryRepository queryReposi
     }
 
     public Task<GoodsReceiptFilters> FiltersAsync(CancellationToken ct) => queryRepository.FiltersAsync(ct);
+    public Task<GoodsReceiptFilters> CreateFiltersAsync(CancellationToken ct) => queryRepository.CreateFiltersAsync(ct);
     public Task<GoodsReceiptPage<GoodsReceiptBatch>> EligibleAsync(int? supplierId, string? search, int page, int pageSize, CancellationToken ct)
     {
         ValidatePage(page, pageSize); ValidateSearch(search);

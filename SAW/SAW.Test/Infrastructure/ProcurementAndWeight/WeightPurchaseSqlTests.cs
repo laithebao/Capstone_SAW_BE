@@ -48,13 +48,13 @@ public sealed partial class WeightPurchaseSqlTests(StockAdjustmentSqlFixture fix
     }
     private static CreateDistributorOrderRequest Request(long batch,decimal available,decimal requested)=>
         new(Guid.NewGuid(),[new(batch,0,available){RequestedWeightKg=requested,ExpectedPricePer100Kg=1000000}],"Isolated address","0901234567",null,null){AcceptedPolicyVersion=WeightPurchasePolicy.Version};
-    private async Task<(long Id,AdjustmentReviewDetail View,Guid ReviewRequestId)> Count(long batch,long stock,decimal actual,int manager)
+    private async Task<(long Id,AdjustmentReviewDetail View,Guid ReviewRequestId)> Count(long batch,long stock,decimal actual,int manager,decimal? proposedTotal=null)
     {
         var repo=Adjustments();var scope=await repo.ScopeAsync(batch,"COUNT",stock,default);Assert.True(scope.CanRequest,scope.LockReason);
         var id=await repo.CreateAsync(new(Guid.NewGuid(),batch,"COUNT",stock,actual,"COUNTING_ERROR","Isolated verified count",scope.Snapshot,[]),F.ActorId,default);
         var view=await repo.GetReviewAsync(id,default);Assert.True(view.CanApprove,view.ApprovalLockReason);
         var reviewId=Guid.NewGuid();
-        await repo.ReviewAsync(id,new(reviewId,"APPROVE","Isolated manager decision",view.ReviewSnapshot),manager,default);return(id,view,reviewId);
+        await repo.ReviewAsync(id,new(reviewId,"APPROVE","Isolated manager decision",view.ReviewSnapshot) { LinePrices = TestPrices(view, proposedTotal) },manager,default);return(id,view,reviewId);
     }
     [ReceivingSqlFact]
     public async Task Pending_purchase_reserves_100_then_decimal_MAX_and_cancellation_releases_only_its_own_weight()
@@ -87,17 +87,17 @@ public sealed partial class WeightPurchaseSqlTests(StockAdjustmentSqlFixture fix
         await using var db=F.Context();var stock=await db.Inventories.FindAsync(lot.Stock);Assert.Equal(102,stock!.QuantityOnHand);Assert.Equal(100,stock.ReservedQuantity);
     }
     [ReceivingSqlFact]
-    public async Task Proposal_85kg_uses_agreed_rate_can_be_accepted_before_manager_approval_and_keeps_original_baseline()
+    public async Task Proposal_85kg_uses_manager_entered_900000_can_be_accepted_before_order_approval_and_keeps_original_baseline()
     {
         var lot=await Lot(100);var buyer=await Account("DISTRIBUTOR");var manager=await Account("WAREHOUSE_MANAGER");var order=await Orders().CreateAsync(buyer,Request(lot.Batch,100,100),default);
-        await Count(lot.Batch,lot.Stock,85,manager);var proposal=Assert.Single(await Amendments().ListAsync(order.Id,buyer,default));
-        Assert.Equal("PENDING_CUSTOMER",proposal.State);Assert.Equal(850000,proposal.ProposedLineTotal);
+        await Count(lot.Batch,lot.Stock,85,manager,900000);var proposal=Assert.Single(await Amendments().ListAsync(order.Id,buyer,default));
+        Assert.Equal("PENDING_CUSTOMER",proposal.State);Assert.Equal(900000,proposal.ProposedLineTotal);
         var response=new WeightAmendmentResponse(Guid.NewGuid(),"ACCEPT",85,null);
         await Amendments().RespondAsync(order.Id,proposal.Id,response,buyer,default);await Amendments().RespondAsync(order.Id,proposal.Id,response,buyer,default);
         await using(var db=F.Context()){
-            var line=await db.OrderDetails.SingleAsync(l=>l.PurchaseOrderId==order.Id);Assert.Equal(100,line.RequestedWeightKg);Assert.Equal(100,line.OriginalAgreedWeightKg);Assert.Equal(0,line.ApprovedWeightKg);Assert.Equal(850000,line.UnitPrice);
+            var line=await db.OrderDetails.SingleAsync(l=>l.PurchaseOrderId==order.Id);Assert.Equal(100,line.RequestedWeightKg);Assert.Equal(100,line.OriginalAgreedWeightKg);Assert.Equal(0,line.ApprovedWeightKg);Assert.Equal(900000,line.UnitPrice);
             var warehouse=new WarehouseInventoryRepository(db,new OrderReservationAllocator(Options,accessor));
-            var approved=await warehouse.ApproveDistributorOrderAsync(manager,order.Id,default);Assert.Equal(85,Assert.Single(approved.Lines).ApprovedWeightKg);
+            var approved=await warehouse.ApproveDistributorOrderAsync(manager,order.Id,default);Assert.Equal(85,Assert.Single(approved.Lines).ApprovedWeightKg);Assert.Equal(900000,approved.TotalAmount);
         }
         await Count(lot.Batch,lot.Stock,49,manager);
         await using var read=F.Context();Assert.Equal("CANCELLED",await read.PurchaseOrders.Where(o=>o.PurchaseOrderId==order.Id).Select(o=>o.OrderStatus).SingleAsync());

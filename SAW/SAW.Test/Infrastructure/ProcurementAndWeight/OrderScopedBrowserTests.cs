@@ -24,7 +24,7 @@ public sealed partial class WeightPurchaseSqlTests
         using var process=Process.Start(start)!;var output=process.StandardOutput.ReadToEndAsync();var error=process.StandardError.ReadToEndAsync();
         try{await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(5)).Token);}catch{process.Kill(true);throw;}
         var log=await output+await error;await File.WriteAllTextAsync(Path.Combine(evidence,"browser.log"),log);Assert.True(process.ExitCode==0,log);
-        var detail=await Orders().GetAsync(buyer,order.Id,default);Assert.Equal(3700000,detail.TotalAmount);Assert.Single(detail.Lines,l=>l.IsCancelled);
+        var detail=await Orders().GetAsync(buyer,order.Id,default);Assert.Equal(3600000,detail.TotalAmount);Assert.Single(detail.Lines,l=>l.IsCancelled);
         var parent=await db.StockAdjustments.SingleAsync(x=>x.ScopeOrderDetailId==lineId&&x.ScopeType=="ORDER");Assert.Empty((await Adjustments().GetAsync(parent.StockAdjustmentId,default)).FollowUpIds);
         await IssuePrepared(order.Id);
         Assert.Equal(600,await db.Inventories.Where(i=>i.InventoryId==a.Stock).Select(i=>i.QuantityOnHand).SingleAsync());

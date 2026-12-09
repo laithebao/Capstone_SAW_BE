@@ -7,6 +7,7 @@ public interface IGoodsReceiptQueryRepository
     Task<GoodsReceiptPage<GoodsReceiptDetail>> SearchAsync(GoodsReceiptQuery query, CancellationToken ct);
     Task<GoodsReceiptDetail?> GetAsync(long id, CancellationToken ct);
     Task<GoodsReceiptFilters> FiltersAsync(CancellationToken ct);
+    Task<GoodsReceiptFilters> CreateFiltersAsync(CancellationToken ct);
     Task<GoodsReceiptPage<GoodsReceiptBatch>> EligibleAsync(int? supplierId, string? search, int page, int pageSize, CancellationToken ct);
 }
 

@@ -46,9 +46,15 @@ public sealed record WeightLossImpact(long OrderId, long LineId, string OrderCod
 {
     public decimal PreviousOrderTotal { get; init; }
     public decimal ProposedOrderTotal { get; init; }
+    public bool RequiresManagerPrice { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ReviewStockAdjustmentRequest(Guid RequestId, string Decision, string? ReviewNote, string ExpectedSnapshot);
+public sealed record ReviewStockAdjustmentRequest(Guid RequestId, string Decision, string? ReviewNote, string ExpectedSnapshot)
+{
+    public IReadOnlyList<AdjustmentLinePrice> LinePrices { get; init; } = [];
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AdjustmentLinePrice(long LineId, decimal LineTotal);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateStockAdjustmentRequest(Guid RequestId, long ProductBatchId, string RequestKind,
     long? InventoryId, decimal? ActualQuantityKg, string AdjustmentType, string Reason, string ExpectedSnapshot,

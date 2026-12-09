@@ -17,7 +17,7 @@ Thành tiền dòng = khối lượng kg × đơn giá VND/100 kg ÷ 100, làm t
 Chỉ kiểm đếm được quản lý phê duyệt mới cập nhật tồn và áp dụng xử lý đơn. Phần hàng chưa được đặt bù hao hụt trước, sau đó phân bổ trong cùng lô theo thứ tự đặt hàng và giữ các vị trí đã phân bổ khi còn đáp ứng được.
 
 - Nếu đơn vẫn đủ hàng: giữ nguyên nghĩa vụ, không yêu cầu khách chấp nhận giảm lượng.
-- Nếu thiếu dưới 50% so với khối lượng thỏa thuận ban đầu của dòng: khách nhận đề xuất khối lượng thực tế và thành tiền tính lại cùng đơn giá đã chốt. Đơn tạm dừng xử lý để khách chấp nhận hoặc từ chối; kho không tự xác nhận thay khách.
+- Nếu thiếu dưới 50% so với khối lượng thỏa thuận ban đầu của dòng: khách nhận đề xuất khối lượng thực tế và thành tiền mới do quản lý kho nhập và gửi xác nhận. Đơn tạm dừng xử lý để khách chấp nhận hoặc từ chối; kho không tự xác nhận thay khách.
 - Nếu thiếu từ 50%: theo chính sách đã xác nhận lúc đặt, hủy toàn đơn WEIGHT_V2 chưa xuất, gửi lý do và lời xin lỗi, giải phóng phần hàng của chính đơn đó. Đây là chính sách SAW, không phải quy định pháp luật hoặc FAO.
 - Khách từ chối đề xuất cũng hủy toàn đơn chưa xuất. Hàng tốt còn lại không bị tự tiêu hủy; hàng của đơn khác và phần đã xuất không bị giải phóng hoặc hủy theo đơn này.
 

@@ -24,6 +24,9 @@ public sealed class GoodsReceiptsController(IGoodsReceiptService service) : Cont
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
         Ok(ApiResponse<GoodsReceiptPage<GoodsReceiptBatch>>.Success(await service.EligibleAsync(supplierId, search, page, pageSize, ct)));
 
+    [HttpGet("create-options")]
+    public async Task<IActionResult> CreateOptions(CancellationToken ct) => Ok(ApiResponse<GoodsReceiptFilters>.Success(await service.CreateFiltersAsync(ct)));
+
     [HttpGet("{id:long}")]
     public async Task<IActionResult> Get(long id, CancellationToken ct) => Ok(ApiResponse<GoodsReceiptDetail>.Success(await service.GetAsync(id, ct)));
 

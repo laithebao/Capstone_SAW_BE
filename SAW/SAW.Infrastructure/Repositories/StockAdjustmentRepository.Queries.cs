@@ -67,7 +67,8 @@ public sealed partial class StockAdjustmentRepository
     {
         await using var db = Context();
         // Include expired/quarantined/damaged stock: this is a handling lookup, not a sale catalog.
-        var rows = db.ProductBatches.AsNoTracking().Where(b => b.Inventories.Any());
+        var rows = db.ProductBatches.AsNoTracking().Where(b => b.BatchStatus != "CANCELLED" && b.BatchStatus != "DISPOSED" && b.BatchStatus != "DELETED"
+            && b.Inventories.Any(i => i.QuantityOnHand > 0));
         if (search is { } term) rows = rows.Where(b => b.BatchCode.Contains(term) || b.ProductName.Contains(term));
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(b => b.ProductBatchId).Skip((page - 1) * pageSize).Take(pageSize)

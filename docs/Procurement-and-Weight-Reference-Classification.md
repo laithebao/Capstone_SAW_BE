@@ -11,7 +11,7 @@ Scope: source search for `WholeLotPrice`, `WholeLotFulfillment`, `DeliveryPeriod
 | New order creation | kg RequestedQuantity/RequestedWeightKg, immutable OriginalAgreedWeightKg and AgreedPricePer100Kg; submit-time holds |
 | Sale offer management | Manager enters an explicit VND/100 kg quote; no inferred whole-lot conversion |
 | Picking/goods issue UI | Approved weight of this order; new orders issue all lines together; remaining batch stock can continue selling |
-| Stock-loss handling | WeightLossAllocation, WeightLossPlan, WeightOrderWorkflow and WeightAmendmentService; actual affected orders, original baseline, automatic same-rate amounts/cancellation |
+| Stock-loss handling | WeightLossAllocation, WeightLossPlan, WeightOrderWorkflow and WeightAmendmentService; actual affected orders, original baseline, manager-entered proposal amounts, customer confirmation and threshold-based line cancellation |
 | New contract creation/preview | ProcurementTerms, ONCE, PreharvestDocument; separate dates, immutable two-party consent and independent issue review |
 | Supplier/contract quota and reminders | V2 one-procurement branches, one active batch, actual receipts/waivers; no recurring period or automatic overdue cancellation |
 | AI catalog tools/knowledge | Explicit rate/available kg and versioned order/reservation/partial issue/loss explanations; forecasting input already sums current physical inventory |
