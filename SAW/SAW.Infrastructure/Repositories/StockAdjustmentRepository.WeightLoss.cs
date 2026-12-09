@@ -25,13 +25,15 @@ public sealed partial class StockAdjustmentRepository
         if (await db.GoodsIssues.AnyAsync(g => lines.Select(l => l.PurchaseOrderId).Contains(g.PurchaseOrderId) && g.IssueStatus == "COMMITTED", ct))
             throw new ConflictException("Đơn đã xuất kho phải được rà soát riêng; không được hủy nghĩa vụ đã giao.");
         var obligations = new List<LossObligation>();
+        var currentAmounts = new Dictionary<long, decimal>();
         foreach (var line in lines)
         {
             var pending = await db.WeightOrderAmendments.Where(a => a.OrderDetailId == line.OrderDetailId && a.State == "PENDING_CUSTOMER")
-                .OrderByDescending(a => a.Id).Select(a => (decimal?)a.FulfillableWeightKg).FirstOrDefaultAsync(ct);
+                .OrderByDescending(a => a.Id).FirstOrDefaultAsync(ct);
             var accepted = await db.WeightOrderAmendments.Where(a => a.OrderDetailId == line.OrderDetailId && a.State == "ACCEPTED")
                 .OrderByDescending(a => a.Id).Select(a => (decimal?)a.FulfillableWeightKg).FirstOrDefaultAsync(ct);
-            var target = pending ?? accepted ?? (line.ApprovedWeightKg > 0 ? line.ApprovedWeightKg : line.RequestedWeightKg);
+            currentAmounts[line.OrderDetailId] = pending?.ProposedLineTotal ?? line.UnitPrice;
+            var target = pending?.FulfillableWeightKg ?? accepted ?? (line.ApprovedWeightKg > 0 ? line.ApprovedWeightKg : line.RequestedWeightKg);
             obligations.Add(new(line.PurchaseOrderId, line.OrderDetailId, line.PurchaseOrder.CreatedAt,
                 line.OriginalAgreedWeightKg ?? line.RequestedWeightKg, target,
                 line.InventoryReservations.Where(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus))
@@ -53,8 +55,8 @@ public sealed partial class StockAdjustmentRepository
             var rate = line.AgreedPricePer100Kg ?? throw new ConflictException("Đơn theo kg thiếu giá đã thỏa thuận.");
             return new WeightLossImpact(a.OrderId, a.LineId, line.PurchaseOrder.OrderCode, line.PurchaseOrder.OrderStatus,
                 obligation.OriginalKg, obligation.CurrentKg, a.FulfillableKg, WeightPurchasePolicy.LossPercent(obligation.OriginalKg, a.FulfillableKg),
-                rate, line.UnitPrice, !a.CancelLine && a.FulfillableKg > 0 ? WeightPurchasePolicy.Total(a.FulfillableKg, rate) : 0,
-                a.CancelLine ? "CANCEL_LINE" : a.FulfillableKg < obligation.CurrentKg ? "PROPOSE" : "NO_CHANGE");
+                rate, currentAmounts[line.OrderDetailId], !a.CancelLine && a.FulfillableKg == obligation.CurrentKg ? currentAmounts[line.OrderDetailId] : 0,
+                a.CancelLine ? "CANCEL_LINE" : a.FulfillableKg < obligation.CurrentKg ? "PROPOSE" : "NO_CHANGE") { RequiresManagerPrice = !a.CancelLine && a.FulfillableKg < obligation.CurrentKg };
         }).ToList();
         var orderIds = lines.Select(l => l.PurchaseOrderId).Distinct().ToList();
         var orderAmounts = await db.OrderDetails.AsNoTracking().Where(l => orderIds.Contains(l.PurchaseOrderId) && !l.IsCancelled)
@@ -70,9 +72,10 @@ public sealed partial class StockAdjustmentRepository
     }
 
     private static async Task ApplyWeightLossAsync(AppDbContext db, StockAdjustment a, ProductBatch batch,
-        List<Inventory> stocks, StockAdjustmentResolution? resolution, int actor, CancellationToken ct)
+        List<Inventory> stocks, StockAdjustmentResolution? resolution, IReadOnlyList<AdjustmentLinePrice> prices, int actor, CancellationToken ct)
     {
         var plan = await WeightPlanAsync(db, a, stocks, ct);
+        plan = plan with { Impacts = WeightLossPricing.Apply(plan.Impacts, prices) };
         var now = DateTime.UtcNow;
         var cancelledLines = plan.Allocations.Where(x => x.CancelLine).Select(x => x.LineId).ToHashSet();
         var changedOrders = plan.Impacts.Where(i => i.Action != "NO_CHANGE").Select(i => i.OrderId).ToHashSet();
@@ -141,7 +144,7 @@ public sealed partial class StockAdjustmentRepository
                 CancellationThresholdPercent = WeightPurchasePolicy.CancellationLossPercent, State = impact.Action.StartsWith("CANCEL",StringComparison.Ordinal) ? "AUTO_CANCELLED" : "PENDING_CUSTOMER",
                 Reason = a.Reason, CreatedAt = now });
             if (impact.Action == "PROPOSE") await WeightOrderWorkflow.NotifyAsync(db, impact.OrderId, $"WEIGHT:{a.StockAdjustmentId}:{impact.LineId}",
-                "Đề xuất điều chỉnh khối lượng đơn hàng", $"Kho đã duyệt kiểm đếm. Dòng hàng còn {impact.FulfillableWeightKg:0.###} kg, giữ nguyên giá {impact.AgreedPricePer100Kg:0.##} đ/100 kg. Vui lòng mở đơn để đồng ý hoặc từ chối; chưa tiếp tục soạn/xuất trước phản hồi.", ct);
+                "Đề xuất điều chỉnh khối lượng đơn hàng", $"Kho đã duyệt kiểm đếm. Dòng hàng còn {impact.FulfillableWeightKg:0.###} kg, thành tiền kho đề xuất {impact.ProposedLineTotal:0.##} đ. Vui lòng mở đơn để đồng ý hoặc từ chối; chưa tiếp tục soạn/xuất trước phản hồi.", ct);
         }
         await db.SaveChangesAsync(ct);
         foreach (var orderId in plan.Impacts.Where(i => i.Action != "NO_CHANGE").Select(i => i.OrderId).Distinct()) {

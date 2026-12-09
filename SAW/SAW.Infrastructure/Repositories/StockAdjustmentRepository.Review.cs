@@ -49,6 +49,8 @@ public sealed partial class StockAdjustmentRepository
             await db.InventoryReservations.FromSqlRaw("SELECT * FROM INVENTORY_RESERVATION WITH (UPDLOCK,HOLDLOCK)")
                 .Where(r => ids.Contains(r.InventoryId)).OrderBy(r => r.InventoryReservationId).LoadAsync(ct);
             var before = await ReadReviewAsync(db, id, ct);
+            if (request.LinePrices == null || request.LinePrices.Count > 0 && (request.Decision != "APPROVE" || !before.UsesWeightPolicy || a.ScopeType == "REMAINDER"))
+                throw new BadRequestException("Phiếu này không nhận đề xuất giá cho quyết định đang chọn.");
             var offerBefore = await db.BatchSaleOffers.AsNoTracking().Where(o => o.ProductBatchId == batch.ProductBatchId)
                 .Select(o => new { o.WholeLotPrice, o.SourceStockAdjustmentId, o.RepricedForAdjustmentId, o.IsPublished }).SingleOrDefaultAsync(ct);
             if (before.ReviewSnapshot != request.ExpectedSnapshot)
@@ -65,7 +67,7 @@ public sealed partial class StockAdjustmentRepository
             if (before.UsesWeightPolicy) {
                 if (request.Decision == "APPROVE") {
                     if (!before.CanApprove) throw new ConflictException(before.ApprovalLockReason!);
-                    await ApplyWeightLossAsync(db, a, batch, stock, resolution, actorId, ct);
+                    await ApplyWeightLossAsync(db, a, batch, stock, resolution, request.LinePrices, actorId, ct);
                 } else if (resolution != null) {
                     resolution.State = "REJECTED_HELD"; resolution.Version++; resolution.UpdatedAt = DateTime.UtcNow;
                 }

@@ -125,7 +125,7 @@ public sealed partial class StockAdjustmentRepository
     {
         if (request.Decision == "APPROVE") {
             if (!view.CanApprove) throw new ConflictException(view.ApprovalLockReason!);
-            if (a.ScopeType == "ORDER") await ApplyWeightLossAsync(db, a, await db.ProductBatches.SingleAsync(b => b.ProductBatchId == stocks.First().ProductBatchId, ct), stocks, null, actor, ct);
+            if (a.ScopeType == "ORDER") await ApplyWeightLossAsync(db, a, await db.ProductBatches.SingleAsync(b => b.ProductBatchId == stocks.First().ProductBatchId, ct), stocks, null, request.LinePrices, actor, ct);
             else {
                 var stock = stocks.Single(i => i.InventoryId == a.InventoryId);
                 var delta = a.SystemQuantity - a.ActualQuantity;

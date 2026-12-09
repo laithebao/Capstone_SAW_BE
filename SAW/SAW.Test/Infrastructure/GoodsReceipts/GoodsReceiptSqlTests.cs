@@ -101,6 +101,32 @@ public sealed class GoodsReceiptSqlTests(GoodsReceiptSqlFixture fixture) : IClas
     private async Task<long> DraftAsync(ProductBatch batch, WarehouseLocation location) => await Repository()
         .CreateAsync(new(batch.ProductBatchId, location.WarehouseLocationId, Today, "Test receipt"), F.ActorId, default);
 
+    [ReceivingSqlFact]
+    public async Task Create_options_include_only_suppliers_with_eligible_unreceived_batches_but_filters_keep_history()
+    {
+        var ready = await EligibleAsync(); var failed = await EligibleAsync(result: "FAIL");
+        await using var db = F.Context();
+        var roleId = await db.Accounts.Where(a => a.AccountId == F.ActorId).Select(a => a.RoleId).SingleAsync();
+        Supplier Supplier(string name) => new() { SupplierCode = name, SupplierName = name, TaxCode = name,
+            ContactPerson = "Test", Address = "Test", Account = new Account { RoleId = roleId, Username = name,
+                Email = name + "@test.invalid", FullName = name, PasswordHash = "test-only", AccountStatus = "ACTIVE" } };
+        var active = Supplier("Ready-" + Guid.NewGuid().ToString("N")[..12]);
+        var inactive = Supplier("Fail-" + Guid.NewGuid().ToString("N")[..12]);
+        db.AddRange(active, inactive); await db.SaveChangesAsync();
+        await db.ProductBatches.Where(b => b.ProductBatchId == ready.Batch.ProductBatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SupplierId, active.SupplierId));
+        await db.ProductBatches.Where(b => b.ProductBatchId == failed.Batch.ProductBatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SupplierId, inactive.SupplierId));
+        var query = new GoodsReceiptQueryRepository(db);
+        var options = await query.CreateFiltersAsync(default);
+        Assert.Contains(options.Suppliers, s => s.Id == active.SupplierId);
+        Assert.DoesNotContain(options.Suppliers, s => s.Id == inactive.SupplierId);
+        var id = await DraftAsync(ready.Batch, ready.Location);
+        Assert.DoesNotContain((await query.CreateFiltersAsync(default)).Suppliers, s => s.Id == active.SupplierId);
+        Assert.Contains((await query.FiltersAsync(default)).Suppliers, s => s.Id == active.SupplierId);
+        Assert.DoesNotContain((await query.EligibleAsync(active.SupplierId, null, 1, 20, default)).Items, b => b.Id == ready.Batch.ProductBatchId);
+        await ConfirmAsync(Repository(), id);
+        Assert.DoesNotContain((await query.CreateFiltersAsync(default)).Suppliers, s => s.Id == active.SupplierId);
+    }
+
     private async Task<GoodsReceiptSnapshot> SnapshotAsync(long id)
     {
         await using var db = F.Context();

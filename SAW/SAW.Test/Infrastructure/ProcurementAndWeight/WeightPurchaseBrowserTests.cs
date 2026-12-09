@@ -44,7 +44,7 @@ public sealed partial class WeightPurchaseSqlTests
         Assert.Equal("0901234567",order.ContactPhone);
         var line=Assert.Single(order.OrderDetails);Assert.Equal(100,line.OriginalAgreedWeightKg);Assert.Equal(100,line.RequestedWeightKg);Assert.Equal(0,line.ApprovedWeightKg);
         var stock=await db.Inventories.SingleAsync(i=>i.InventoryId==lot.Stock);Assert.Equal(0,stock.ReservedQuantity);Assert.Equal(50,stock.QuantityOnHand);Assert.Equal(50,stock.AvailableQuantity);
-        Assert.Equal(1,await db.WeightOrderAmendments.CountAsync(a=>a.OrderDetailId==line.OrderDetailId&&a.State=="ACCEPTED"));
+        Assert.Equal(900000,await db.WeightOrderAmendments.Where(a=>a.OrderDetailId==line.OrderDetailId&&a.State=="ACCEPTED").Select(a=>a.ProposedLineTotal).SingleAsync());
         Assert.Equal(1,await db.WeightOrderAmendments.CountAsync(a=>a.OrderDetailId==line.OrderDetailId&&a.State=="AUTO_CANCELLED"));
         var tail=await db.PurchaseOrders.Include(o=>o.OrderDetails).SingleAsync(o=>o.Distributor.AccountId==tailBuyer);Assert.Equal("CANCELLED",tail.OrderStatus);Assert.Equal(12.375m,Assert.Single(tail.OrderDetails).OriginalAgreedWeightKg);
     }

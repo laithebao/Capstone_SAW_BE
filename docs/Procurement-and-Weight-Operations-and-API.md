@@ -13,7 +13,7 @@ This document describes the uncommitted implementation. It does not authorize de
 
 The procurement price is VND/kg; the distributor sale price is VND/100 kg. They are distinct prices. For V2 order lines, the compatibility `UnitPrice` field stores the **line amount**, while `AgreedPricePer100Kg` stores the rate. SQL subtotal/total calculation branches on that rate; never multiply kg by this compatibility line amount.
 
-MOQ is 100 kg and increment is 100 kg, with an exception for MAX = all currently available kg, including a decimal or a remainder below 100 kg. Quantity precision is three decimal places. Line amount = kg × agreed rate / 100, rounded to two decimals away from zero. Available stock already subtracts reservations once.
+MOQ is 100 kg and increment is 100 kg, with an exception for MAX = all currently available kg, including a decimal or a remainder below 100 kg. Quantity precision is three decimal places. Initial order line amount = kg × the manager-published rate / 100, rounded to two decimals away from zero. After approved stock loss, the manager explicitly enters a replacement line amount for customer confirmation. Available stock already subtracts reservations once.
 
 Submit creates PENDING and its reservations in one transaction. Manager approval reuses those reservations; it does not reserve twice. Picking and issue require approval and the order's own allocation. A request ID replay must have the same payload, and a stale availability or rate requires reconfirmation. Saleable stock still requires active locations/crop, correct kg unit, QC, expiry/status and no blocking incident.
 
@@ -51,18 +51,20 @@ Evidence is private and access-controlled: supplier owner, creating manager/revi
 
 ## Approved loss and customer decisions
 
-Unapproved stock adjustments do not change physical stock, cancel lines or propose a new payable amount. An outside-order suspected damaged quantity is quarantined immediately and excluded from saleable stock while it awaits a separate count decision. The manager sees physical before/after, allocation, per-line original/current/possible kg, cumulative loss, agreed rate, line amount and whole-order amount before approving.
+Unapproved stock adjustments do not change physical stock, cancel lines or propose a new payable amount. An outside-order suspected damaged quantity is quarantined immediately and excluded from saleable stock while it awaits a separate count decision. The manager sees physical before/after, allocation, per-line original/current/possible kg, cumulative loss and the original rate. Each PROPOSE line requires an explicit positive amount with at most two decimal places; NO_CHANGE and cancelled lines cannot receive a price. Missing, duplicate or unrelated line prices reject the whole review without inventory changes. The review payload includes `linePrices: [{ lineId, lineTotal }]`; the immutable amendment and audit save those amounts. Whole-order previews include unchanged sibling lines and other pending proposals.
 
 For routine warehouse counts, use unreserved physical stock first after approval. Keep existing positions when sufficient and top up within the same batch deterministically. Do not replace goods from another crop/batch. Existing dispatched orders and their records remain unchanged.
 
-- Less than 50% loss against **original** line kg: create PENDING_CUSTOMER with automatic same-rate amount. Picking/issue/approval is held until response. Acceptance is recorded before updating the line; do not reapply MOQ to the agreed reduced quantity.
+- Less than 50% loss against **original** line kg: the manager must enter the new line total; approval creates PENDING_CUSTOMER with exactly that amount, without prorating from the original rate. The original rate remains historical evidence. Picking/issue/approval is held until response. Acceptance is recorded before updating the line; do not reapply MOQ to the agreed reduced quantity.
 - At least 50% cumulative loss: cancel only the affected unissued line, preserve its original quantity/rate and decision evidence, and release only its holds. Healthy sibling lines and their picking history remain. AUTO_CANCELLED evidence is not a zero-price proposal.
-- The customer reviews the entire current order once, choosing KEEP or REMOVE for each remaining line, or explicitly cancelling the whole remainder. A version check rejects stale responses. Declining one line does not cancel its siblings. The whole order cancels automatically only when no active line remains. Every active confirmed line ships together.
+- Each price belongs to an ordered line, never to the entire multi-lot order. For A=100 kg and B=200 kg, loss of 10 kg on A and 20 kg on B requires separate manager-entered totals for A=90 kg and B=180 kg. If only A loses stock, B keeps its existing quantity and amount. The order total is only the sum of the resulting lines. The customer reviews the entire current order once, choosing KEEP or REMOVE for each remaining line, or explicitly cancelling the whole remainder. A version check rejects stale responses. Declining one line does not cancel its siblings. The whole order cancels automatically only when no active line remains. Every active confirmed line ships together.
 - On affected picking, preserve historical records, reset the effective picking baseline and invalidate stale draft issues. A new pick is needed after acceptance.
 
 Repeated counts use the original baseline: 100 → 85 → 49 means 51% cumulative loss. Good residual stock remains stock, and a tail below 100 kg can be sold using MAX. Customer notifications and email outbox entries commit with the decision; external delivery/payment success is not inferred.
 
 The 50% cancellation threshold is an explicit SAW policy, not a statutory/FAO rule. The complete order policy is disclosed at checkout. The implementation does not process online payment/refunds or create a physical return automatically.
+
+Creation lookups only return batches with positive physical stock for stock adjustments. `GET /api/operation/goods-receipts/create-options` returns suppliers with an eligible unreceived QC-passed batch; `/filters` retains historical suppliers for existing receipt searches.
 
 ## Order-scoped counts and quarantine
 

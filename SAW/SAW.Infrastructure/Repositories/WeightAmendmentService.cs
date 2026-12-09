@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using SAW.Application.Exceptions;
 using SAW.Application.Features.DistributorOrders;
+using SAW.Application.Features.StockAdjustments;
 using SAW.Domain.Entities;
 using SAW.Infrastructure.Persistence;
 
@@ -111,7 +112,7 @@ public sealed class WeightAmendmentService(DbContextOptions<AppDbContext> option
                     proposal.RespondedByAccountId = actor; proposal.ResponseReason = request.Reason?.Trim();
                     if (!remove) {
                         var held = await db.InventoryReservations.Where(r => r.OrderDetailId == line.OrderDetailId && r.ReleasedAt == null && (r.ReservationStatus == "RESERVED" || r.ReservationStatus == "PARTIALLY_PICKED" || r.ReservationStatus == "PICKED")).SumAsync(r => (decimal?)r.ReservedQuantity, ct) ?? 0;
-                        if (held != proposal.FulfillableWeightKg || proposal.ProposedLineTotal != WeightPurchasePolicy.Total(held, proposal.AgreedPricePer100Kg))
+                        if (held != proposal.FulfillableWeightKg || !WeightLossPricing.ValidAmount(proposal.ProposedLineTotal))
                             throw new ConflictException("Phần giữ hàng không còn khớp đề xuất đã xem.");
                         await db.SaveChangesAsync(ct); // Persist immutable acceptance before the SQL price guard observes the line update.
                         if (order.ApprovedAt != null) { line.ApprovedQuantity = held; line.ApprovedWeightKg = held; }
