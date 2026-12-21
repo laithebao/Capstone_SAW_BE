@@ -54,7 +54,7 @@ public sealed partial class GoodsIssueRepository
         var rows = db.PurchaseOrders.AsNoTracking().Where(o => GoodsIssueRules.OrderStatuses.Contains(o.OrderStatus)
             && o.ApprovedAt != null && o.ApprovedByAccountId != null && !BatchHandlingEligibility.HeldOrders(db).Contains(o.PurchaseOrderId)
             && o.OrderDetails.Where(activeLine => !activeLine.IsCancelled).Any(l => l.RequestedProductBatchId != null
-                && l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg
+                && (l.AgreedPricePer100Kg != null || l.RequestedProductBatch!.Inventories.Sum(i => (decimal?)i.QuantityOnHand) == l.ApprovedWeightKg)
                 && !l.InventoryReservations.Any(r => r.ReleasedAt == null && PickingRules.ActiveReservations.Contains(r.ReservationStatus)
                     && (r.ReservationStatus != "PICKED" || r.PickedQuantity != r.ReservedQuantity))
                 && l.InventoryReservations.Where(r => r.ReleasedAt == null && r.ReservationStatus == "PICKED").Sum(r => (decimal?)r.ReservedQuantity) == l.ApprovedWeightKg
