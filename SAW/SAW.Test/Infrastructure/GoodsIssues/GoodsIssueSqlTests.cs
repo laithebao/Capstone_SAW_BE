@@ -408,6 +408,7 @@ public sealed class GoodsIssueSqlTests(GoodsIssueSqlFixture fixture) : IClassFix
         await Assert.ThrowsAsync<ConflictException>(()=>Service().CreateAsync(input,F.ActorId,default));
         Assert.Equal(before,await StockStateAsync(s));Assert.Equal(20,(await db.InventoryReservations.AsNoTracking().SingleAsync(r=>r.InventoryReservationId==other.InventoryReservationId)).ReservedQuantity);
         Assert.All((await Service().OrderAsync(s.OrderId,default)).Allocations,r=>Assert.False(r.CanIssue));
+        Assert.Empty((await Service().EligibleAsync(s.Code,1,20,default)).Items);
     }
 
     [ReceivingSqlFact]
